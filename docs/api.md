@@ -1,42 +1,57 @@
 # Backend Documentation
 
-The Pi NAS Monitoring backend is built with **ASP.NET Core 8 Web API** and provides REST endpoints for authentication, system monitoring and storage information.
+The Pi NAS Monitoring backend is built with **ASP.NET Core 8 Web API** and provides REST endpoints for authentication, system service management, storage monitoring, and disk diagnostics.
+
+The API runs exclusively on the **Raspberry Pi**. Both the deployed website and the locally developed React frontend connect to this live API.
 
 ---
 
-# Overview
+## Overview
 
 The backend is responsible for:
 
 - User authentication using JWT
-- Collecting system information
-- Monitoring storage devices
+- Monitoring and managing system services
+- Collecting storage information and disk usage
+- Monitoring HDD power states
 - Communicating with Hard Disk Sentinel
+- Caching storage and diagnostics data
 - Serving data to the React frontend through a REST API
 
 ---
 
-# Technology Stack
+## Technology Stack
 
 | Technology | Purpose |
-|------------|---------|
+|---|---|
 | ASP.NET Core 8 | Web API |
 | JWT Bearer Authentication | Authentication |
 | Swagger | API documentation |
 | DotNetEnv | Environment variables |
+| Linux Commands | System and storage monitoring |
+| Hard Disk Sentinel | HDD health diagnostics |
 
 ---
 
-# Project Structure
+## Project Structure
 
 ```text
 pi-admin-api/
-│
 ├── Controllers/
+│   ├── AuthController.cs
+│   ├── StorageController.cs
+│   └── SystemController.cs
 ├── Services/
+│   ├── AuthService.cs
+│   ├── SystemService.cs
+│   ├── StorageSummaryService.cs
+│   ├── StorageDetailService.cs
+│   ├── HDSentinelService.cs
+│   └── DiskDiagnosticsCache.cs
 ├── Interfaces/
 ├── Models/
 ├── Data/
+│   └── storageConfig.json
 ├── Program.cs
 ├── appsettings.json
 └── .env
@@ -44,159 +59,156 @@ pi-admin-api/
 
 ---
 
-# Controllers
+## Controllers and Endpoints
 
-The API is organized into multiple controllers, each responsible for a specific area of the application.
-
-| Controller | Description |
-|------------|-------------|
-| AuthController | User authentication and JWT token generation |
-| DashboardController | Dashboard summary information |
-| StorageController | Storage device information |
-| StorageOverviewController | Storage usage overview |
-| SystemController | System information |
-| HDSentinelController | Hard Disk Sentinel integration |
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/auth/login` | Authentication and JWT generation |
+| GET | `/api/storage/summary` | Storage summary and disk usage |
+| GET | `/api/storage` | All storage details |
+| GET | `/api/storage/{uuid}` | Individual drive details |
+| GET | `/api/storage/diagnostics` | Cached HDD diagnostics |
+| POST | `/api/storage/diagnostics/refresh` | Refresh diagnostics if stale |
+| POST | `/api/storage/diagnostics/refresh?force=true` | Force HDSentinel scan |
+| GET | `/api/system/services/status` | System service statuses |
+| POST | `/api/system/services/statuschange` | Change system service state |
 
 ---
 
-# Authentication
+## Authentication
 
 The API uses **JWT Bearer Authentication**.
 
-Protected endpoints require an Authorization header:
+Protected endpoints require:
 
 ```http
 Authorization: Bearer <your-jwt-token>
 ```
 
-JWT validation includes:
-
-- Issuer
-- Audience
-- Lifetime
-- Signing key
+JWT validation includes issuer, audience, lifetime, and signing key.
 
 ---
 
-# Dependency Injection
+## Dependency Injection
 
 Application services are registered through ASP.NET Core's built-in dependency injection container.
 
-Registered services include:
+| Service | Lifetime |
+|---|---|
+| AuthService | Scoped |
+| SystemService | Scoped |
+| StorageSummaryService | Singleton |
+| StorageDetailService | Scoped |
+| HDSentinelService | Singleton |
+| DiskDiagnosticsCache | Singleton |
 
-- AuthService
-- DashboardService
-- StorageService
-- StorageOverviewService
-- SystemService
-- HDSentinelService
-
-Each service is exposed through its corresponding interface.
+Interfaces are used where appropriate.
 
 ---
 
-# Configuration
+## Storage Monitoring
+
+The `StorageSummaryService` retrieves storage information using `lsblk`, checks HDD power states using `hdparm`, and reads filesystem usage using `df`.
+
+Drives are identified by UUID because Linux device names may change after reboot.
+
+To avoid unnecessary disk activity:
+
+- Storage summaries are cached for 30 seconds.
+- Filesystem usage is refreshed at most every 5 minutes.
+- Standby drives return previously cached usage values.
+- Filesystem usage is not queried when the drive is in standby or its power state is unknown.
+
+The `StorageDetailService` combines storage information with cached HDD diagnostics.
+
+---
+
+## Hard Disk Sentinel
+
+The `HDSentinelService` collects HDD health, temperature, power-on hours, model, and serial number.
+
+The `DiskDiagnosticsCache` stores diagnostic results with a 5-minute freshness interval.
+
+Diagnostics are not automatically executed by GET requests. A forced refresh requires a POST request and may wake sleeping HDDs.
+
+The frontend displays a confirmation dialog before starting a scan.
+
+The HDSentinel execution timeout is 180 seconds.
+
+---
+
+## Configuration
 
 Application configuration is loaded from:
 
 - `appsettings.json`
 - `.env`
+- `Data/storageConfig.json`
 
-Sensitive values such as JWT configuration should be stored outside of source control.
-
-Example:
-
-```env
-JWT_KEY=your-secret-key
-```
+Sensitive values, including JWT secrets, must remain outside source control.
 
 ---
 
-# CORS
+## CORS and Swagger
 
-During development the API accepts requests from:
+During development, the Raspberry Pi API accepts requests from configured frontend origins, typically:
 
 ```text
 http://localhost:5173
 http://127.0.0.1:5173
 ```
 
-These origins correspond to the Vite development server.
+Swagger, when enabled, is available through the Raspberry Pi's configured API address:
+
+```text
+https://<raspberry-pi-host>/swagger
+```
+
+The backend is not started locally during frontend development.
 
 ---
 
-# Swagger
-
-Swagger UI is enabled in development and provides interactive API documentation.
-
-After starting the backend, open:
-
-```
-https://localhost:<port>/swagger
-```
-
-or
-
-```
-http://localhost:<port>/swagger
-```
-
-depending on your configuration.
-
----
-
-# Request Flow
+## Request Flow
 
 ```text
 React Frontend
-        │
-        ▼
+      |
+      v
+Raspberry Pi API
+      |
+      v
 ASP.NET Core Controllers
-        │
-        ▼
+      |
+      v
 Application Services
-        │
-        ▼
-Linux Commands / Hard Disk Sentinel
-        │
-        ▼
-Response returned as JSON
+      |
+      v
+Linux Commands / HDSentinel
+      |
+      v
+Cached Data / JSON Response
+      |
+      v
+React Frontend
 ```
 
 ---
 
-# Data Flow
+## Security
 
-1. A request is sent from the React frontend.
-2. The appropriate controller receives the request.
-3. The controller delegates the work to a service.
-4. The service collects data from the operating system or Hard Disk Sentinel.
-5. The result is returned as JSON to the frontend.
-
----
-
-# Security
-
-Authentication is handled using JWT Bearer tokens.
-
-Unauthorized requests to protected endpoints will receive:
-
-- **401 Unauthorized**
-
-Requests with insufficient permissions may receive:
-
-- **403 Forbidden**
+- JWT authentication protects API endpoints.
+- Unauthorized requests receive `401 Unauthorized`.
+- Insufficient permissions may result in `403 Forbidden`.
+- Privileged Linux commands require restricted permissions.
+- Disk diagnostics may affect physical HDD power states.
 
 ---
 
-# Future Improvements
+## Future Improvements
 
-Possible future enhancements include:
-
-- Refresh Tokens
-- Role-based authorization
-- Request logging
-- Rate limiting
-- Health Check endpoints
-- Docker deployment
+- Persistent storage usage caching with SQLite
+- More accurate filesystem capacity reporting
+- Refresh tokens and role-based authorization
+- Rate limiting and health checks
 - Unit and integration tests
+- Automated deployment

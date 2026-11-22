@@ -76,11 +76,17 @@ cd ../pi-admin
 
 Create a `.env` file if needed.
 
-Example for local development:
+The React frontend connects directly to the live API running on the Raspberry Pi, even during local development.
+
+Configure the API URL using the Raspberry Pi's reachable address:
 
 ```env
-VITE_API_URL=https://localhost:7067/api
+VITE_API_URL=https://<raspberry-pi-host>/api
 ```
+
+Replace `<raspberry-pi-host>` with the actual hostname or IP address of your Raspberry Pi.
+
+The API must be reachable from your development machine. Depending on the network configuration, this may require a local network connection or Tailscale.
 
 ---
 
@@ -102,17 +108,29 @@ dotnet restore
 
 ---
 
-## 6. Start the Backend
+## 6. Backend Runtime
 
-```bash
-dotnet run
-```
+The ASP.NET Core API runs exclusively on the Raspberry Pi.
 
-Swagger, if enabled, will be available at:
+The backend is not started locally during development. Both the deployed web application and the locally running React development server communicate with the live API hosted on the Raspberry Pi.
+
+This means that frontend development uses real data from the Raspberry Pi, including storage information, system services, and disk diagnostics.
+
+### API Access
+
+The Raspberry Pi must be powered on, and the API service must be running and reachable from the development machine.
+
+The API can be accessed through the Raspberry Pi's configured network address or Tailscale connection.
+
+Swagger, if enabled and exposed, is available at:
 
 ```text
-https://localhost:7067/swagger
+https://<raspberry-pi-host>/swagger
 ```
+
+The exact address depends on the Raspberry Pi's API and reverse proxy configuration.
+
+**Note:** Running `dotnet run` locally is not part of the normal development workflow. Backend changes must be deployed to the Raspberry Pi before they become available to the frontend.
 
 ---
 
