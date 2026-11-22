@@ -1,5 +1,6 @@
+
 import { useEffect, useState } from 'react'
-import { getDashboardStorage } from '../../../../api/dashboardApi'
+import { getStorageSummary } from '../../../../api/storageApi'
 import DashboardStorageCard from '../../../elements/DashboardStorageCard/DashboardStorageCard'
 import './DashboardStorageWidget.css'
 
@@ -13,7 +14,7 @@ function DashboardStorageWidget() {
       setLoading(true)
       setError(null)
 
-      const data = await getDashboardStorage()
+      const data = await getStorageSummary()
       setDrives(data)
     } catch (err) {
       setError(err.message)
@@ -26,10 +27,6 @@ function DashboardStorageWidget() {
     loadStorage()
   }, [])
 
-  if (error) {
-    return <section className="panel error">{error}</section>
-  }
-
   return (
     <section>
       <div className="widget-header">
@@ -40,12 +37,11 @@ function DashboardStorageWidget() {
         </button>
       </div>
 
+      {error && <div className="panel error">{error}</div>}
+
       <div className="dashboard-storage-grid">
         {drives.map((drive) => (
-          <DashboardStorageCard
-            key={drive.uuid}
-            drive={drive}
-          />
+          <DashboardStorageCard key={drive.uuid} drive={drive} />
         ))}
       </div>
     </section>

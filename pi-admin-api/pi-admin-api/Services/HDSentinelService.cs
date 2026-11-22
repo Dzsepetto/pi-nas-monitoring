@@ -1,108 +1,180 @@
-﻿using pi_admin_api.Models.HDSentinel;
-using pi_admin_api.Services.Interfaces;
+﻿
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
-namespace pi_admin_api.Services
+using pi_admin_api.Models.HDSentinel;
+using pi_admin_api.Services.Interfaces;
+
+namespace pi_admin_api.Services;
+
+public sealed class HDSentinelService : IHDSentinelService
 {
-    public class HDSentinelService : IHDSentinelService
+    private const string HdSentinelPath = "/hdsentinel/HDSentinel-armv8";
+    private static readonly TimeSpan ScanTimeout = TimeSpan.FromSeconds(180);
+
+    private readonly StorageSummaryService _summaryService;
+    private readonly ILogger<HDSentinelService> _logger;
+
+    public HDSentinelService(StorageSummaryService summaryService, ILogger<HDSentinelService> logger)
     {
-        private const string HdSentinelPath = "/hdsentinel/HDSentinel-armv8";
-        private const string Devices = "/dev/sda,/dev/sdb";
+        _summaryService = summaryService;
+        _logger = logger;
+    }
 
-        public async Task<HdSentinelStatusResponse> GetDiskStatusAsync()
+    public async Task<HdSentinelStatusResponse> GetDiskStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var summaries = await _summaryService.GetSummaryAsync(cancellationToken);
+
+        var devices = summaries
+            .Where(x => x.IsConnected && x.IsMounted && !string.IsNullOrWhiteSpace(x.Device))
+            .Select(x => x.Device!)
+            .Where(x => Regex.IsMatch(x, @"^/dev/sd[a-z]+$"))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (devices.Length == 0)
+            throw new InvalidOperationException("No configured storage devices available for diagnostics.");
+
+        var output = await RunHdSentinelAsync(devices, cancellationToken);
+        var response = new HdSentinelStatusResponse();
+
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            var response = new HdSentinelStatusResponse();
+            var trimmed = line.Trim();
 
-            var output = await RunHdSentinelAsync();
+            if (!trimmed.StartsWith("/dev/", StringComparison.Ordinal))
+                continue;
 
-            var lines = output
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Trim())
-                .Where(line => line.StartsWith("/dev/"))
-                .ToList();
+            var disk = ParseSolidLine(trimmed);
 
-            foreach (var line in lines)
+            if (disk is null)
             {
-                var disk = ParseSolidLine(line);
-
-                if (disk != null)
-                {
-                    response.Disks.Add(disk);
-                }
+                _logger.LogWarning("Unable to parse HDSentinel output line.");
+                continue;
             }
 
-            return response;
+            if (devices.Contains(disk.Device, StringComparer.OrdinalIgnoreCase))
+                response.Disks.Add(disk);
         }
 
-        private async Task<string> RunHdSentinelAsync()
+        if (response.Disks.Count != devices.Length)
+            throw new InvalidOperationException($"HDSentinel returned {response.Disks.Count} valid disks, expected {devices.Length}.");
+
+        if (response.Disks.Select(x => x.Device).Distinct(StringComparer.OrdinalIgnoreCase).Count() != devices.Length)
+            throw new InvalidOperationException("HDSentinel returned duplicate disk entries.");
+
+        return response;
+    }
+
+    private async Task<string> RunHdSentinelAsync(string[] devices, CancellationToken cancellationToken)
+    {
+        var startInfo = new ProcessStartInfo
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "sudo",
-                Arguments = $"-n {HdSentinelPath} -onlydevs {Devices} -solidi",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            FileName = "/usr/bin/sudo",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
 
-            using var process = new Process
-            {
-                StartInfo = startInfo
-            };
+        startInfo.ArgumentList.Add("-n");
+        startInfo.ArgumentList.Add(HdSentinelPath);
+        startInfo.ArgumentList.Add("-onlydevs");
+        startInfo.ArgumentList.Add(string.Join(",", devices));
+        startInfo.ArgumentList.Add("-solidi");
 
+        using var process = new Process { StartInfo = startInfo };
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ScanTimeout);
+
+        try
+        {
             process.Start();
 
-            var output = await process.StandardOutput.ReadToEndAsync();
-            var error = await process.StandardError.ReadToEndAsync();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
 
-            await process.WaitForExitAsync();
+            await process.WaitForExitAsync(timeout.Token);
+
+            var output = await stdoutTask;
+            var error = await stderrTask;
 
             if (process.ExitCode != 0)
-            {
-                throw new Exception($"HD Sentinel error: {error}");
-            }
+                throw new InvalidOperationException($"HDSentinel exited with code {process.ExitCode}: {error.Trim()}");
 
             return output;
         }
-
-        private HdSentinelDiskDto? ParseSolidLine(string line)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            var match = Regex.Match(
-                line,
-                @"^(?<device>/dev/\S+)\s+(?<temp>-?\d+)\s+(?<health>-?\d+)\s+(?<hours>\d+)\s+(?<rest>.+)$"
-            );
-
-            if (!match.Success)
-            {
-                return null;
-            }
-
-            var restParts = match.Groups["rest"].Value
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .ToList();
-
-            if (restParts.Count < 4)
-            {
-                return null;
-            }
-
-            var interfaceName = restParts[^1];
-            var sizeMb = long.Parse(restParts[^2]);
-            var serialNumber = restParts[^3];
-            var model = string.Join(" ", restParts.Take(restParts.Count - 3));
-
-            return new HdSentinelDiskDto
-            {
-                Device = match.Groups["device"].Value,
-                TemperatureC = int.Parse(match.Groups["temp"].Value),
-                HealthPercent = int.Parse(match.Groups["health"].Value),
-                PowerOnHours = int.Parse(match.Groups["hours"].Value),
-                Model = model,
-                SerialNumber = serialNumber,
-                SizeMb = sizeMb,
-                Interface = interfaceName
-            };
+            KillProcess(process);
+            throw new TimeoutException($"HDSentinel exceeded the {ScanTimeout.TotalSeconds:0} second timeout.");
         }
+        catch (OperationCanceledException)
+        {
+            KillProcess(process);
+            throw;
+        }
+        catch
+        {
+            KillProcess(process);
+            throw;
+        }
+    }
+
+    private static void KillProcess(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+
+    private static HdSentinelDiskDto? ParseSolidLine(string line)
+    {
+        var match = Regex.Match(line, @"^(?<device>/dev/\S+)\s+(?<temp>-?\d+)\s+(?<health>-?\d+)\s+(?<hours>\d+)\s+(?<rest>.+)$");
+
+        if (!match.Success)
+            return null;
+
+        var restParts = match.Groups["rest"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (restParts.Length < 4)
+            return null;
+
+        if (!int.TryParse(match.Groups["temp"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var temperature))
+            return null;
+
+        if (!int.TryParse(match.Groups["health"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var health))
+            return null;
+
+        if (!int.TryParse(match.Groups["hours"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours))
+            return null;
+
+        if (!long.TryParse(restParts[^2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sizeMb))
+            return null;
+
+        if (health < 0 || health > 100 || sizeMb <= 0)
+            return null;
+
+        return new HdSentinelDiskDto
+        {
+            Device = match.Groups["device"].Value,
+            TemperatureC = temperature,
+            HealthPercent = health,
+            PowerOnHours = hours,
+            Model = string.Join(" ", restParts.Take(restParts.Length - 3)),
+            SerialNumber = restParts[^3],
+            SizeMb = sizeMb,
+            Interface = restParts[^1]
+        };
     }
 }

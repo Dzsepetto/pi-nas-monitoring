@@ -51,3 +51,19 @@
     font-weight: 600;
     font-size: 14px;
 }
+
+.power-state.active {
+  color: #22c55e;
+}
+
+.power-state.standby {
+  color: #60a5fa;
+}
+
+.power-state.inactive {
+  color: #ef4444;
+}
+
+.power-state.unknown {
+  color: #94a3b8;
+}

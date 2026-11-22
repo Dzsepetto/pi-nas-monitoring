@@ -53,6 +53,7 @@
   },
   "dashboard": {
     "health" : "Health",
+    "total-space" : "Összes Hely",
     "space" : "Szabad tárhely"
   },
     "service": {

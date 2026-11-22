@@ -25,7 +25,7 @@ builder.Services.AddSwaggerGen(options =>
         Scheme = "Bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "Ide csak a JWT tokent írd be, Bearer prefix nélkül."
+        Description = "Ide csak a JWT tokent ï¿½rd be, Bearer prefix nï¿½lkï¿½l."
     });
 
     options.AddSecurityRequirement(new OpenApiSecurityRequirement
@@ -50,7 +50,7 @@ var jwtKey = builder.Configuration["Jwt:Key"];
 
 if (string.IsNullOrWhiteSpace(jwtKey))
 {
-    throw new Exception("Jwt:Key nincs beállítva.");
+    throw new Exception("Jwt:Key nincs beï¿½llï¿½tva.");
 }
 //
 #region Jwt
@@ -80,11 +80,13 @@ builder.Services
 #region Services
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ISystemService, SystemService>();
-builder.Services.AddScoped<IStorageService, StorageService>();
-builder.Services.AddScoped<IHDSentinelService, HDSentinelService>();
-builder.Services.AddScoped<IStorageOverviewService, StorageOverviewService>();
-builder.Services.AddScoped<IDashboardService, DashboardService>();
+
+builder.Services.AddSingleton<StorageSummaryService>();
+builder.Services.AddSingleton<IHDSentinelService, HDSentinelService>();
+builder.Services.AddSingleton<DiskDiagnosticsCache>();
+builder.Services.AddScoped<StorageDetailService>();
 #endregion
+
 //
 
 //
