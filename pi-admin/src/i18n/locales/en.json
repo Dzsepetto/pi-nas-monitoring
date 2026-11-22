@@ -1,5 +1,6 @@
+
 {
-"layout": {
+  "layout": {
     "title": "Pi Admin",
     "dashboard": "Dashboard",
     "services": "Services",
@@ -8,37 +9,59 @@
     "openMenu": "Open menu",
     "settings": "Settings"
   },
-"storage": {
-  "title": "Storage",
-  "sub-title": "Drives, storage usage and health",
-  "card-title": "Storage",
-
-  "used": "Used",
-  "free": "Free",
-  "total": "Total",
-  "health": "Health",
-  "temperature": "Temperature",
-  "powerOnHours": "Power-on Hours",
-  "device": "Device",
-  "model": "Model",
-  "active": "Active",
-  "notActive": "Not Active",
-  "notConnected": "Not Connected",
-  "notMounted": "Not Mounted",
-  "noDevice": "No Device",
-  "notAvailable": "N/A",
-  "hours": "hours",
-
-  "loading": "Loading...",
-  "refresh": "Refresh",
-  "refreshing": "Refreshing..."
-},
-
-"storageDetail": {
-  "title": "Storage Details",
-  "sub-title": "Detailed information about the selected drive",
-  "card-title": "Drive Information"
-},
+  "storage": {
+    "title": "Storage",
+    "sub-title": "Drives, storage usage and health",
+    "card-title": "Storage",
+    "used": "Used",
+    "free": "Free",
+    "total": "Total",
+    "health": "Health",
+    "temperature": "Temperature",
+    "powerOnHours": "Power-on Hours",
+    "device": "Device",
+    "model": "Model",
+    "active": "Active",
+    "notActive": "Not Active",
+    "notConnected": "Not Connected",
+    "notMounted": "Not Mounted",
+    "noDevice": "No Device",
+    "notAvailable": "N/A",
+    "noData": "No Data",
+    "hours": "hours",
+    "powerState": "Power State",
+    "mountStatus": "Mount Status",
+    "mountPoint": "Mount Point",
+    "usage": "Usage",
+    "serialNumber": "Serial Number",
+    "interface": "Interface",
+    "standby": "Standby",
+    "unknown": "Unknown",
+    "loading": "Loading...",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing..."
+  },
+  "storageDetail": {
+    "title": "Storage Details",
+    "sub-title": "Detailed information about the selected drive",
+    "card-title": "Drive Information",
+    "diagnosticsTitle": "HDSentinel Diagnostics",
+    "lastUpdated": "Last Successful Update",
+    "noDiagnostics": "No Data",
+    "fresh": "Fresh",
+    "stale": "Outdated",
+    "lastError": "Last Diagnostics Error",
+    "noDiagnosticsMessage": "No diagnostics data is available for this drive yet.",
+    "staleDiagnosticsMessage": "The diagnostics data is older than 5 minutes. Previously collected values are still available.",
+    "refreshDiagnostics": "Refresh Diagnostics",
+    "refreshingDiagnostics": "Diagnostics in Progress...",
+    "wakeWarning": "The scan may wake both configured hard drives.",
+    "confirmTitle": "Start HDSentinel Scan",
+    "confirmDescription": "The diagnostics scan checks the configured hard drives, so sleeping HDDs may wake up. The scan may take up to 3 minutes.",
+    "confirmQuestion": "Are you sure you want to start?",
+    "cancel": "Cancel",
+    "startScan": "Start Scan"
+  },
   "settings": {
     "title": "Settings",
     "description": "Change the application language and appearance.",
@@ -52,16 +75,16 @@
     "pink": "Pink"
   },
   "dashboard": {
-    "health" : "Health",
-    "total-space" : "Total Space",
-    "space" : "Free Space"
+    "health": "Health",
+    "total-space": "Total Space",
+    "space": "Free Space"
   },
   "service": {
-    "title" : "Services",
-    "sub-title" : "Tailscale, Samba, hd-idle status",
-    "card-title" : "Service status",
+    "title": "Services",
+    "sub-title": "Tailscale, Samba, hd-idle status",
+    "card-title": "Service status",
     "running": "Running",
     "not-running": "Down",
-    "refresh" : "Refresh"
+    "refresh": "Refresh"
   }
 }

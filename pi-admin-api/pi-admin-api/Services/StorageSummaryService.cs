@@ -1,5 +1,6 @@
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using pi_admin_api.Models.Storage;
@@ -9,9 +10,12 @@ namespace pi_admin_api.Services;
 public sealed class StorageSummaryService
 {
     private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SpaceCacheDuration = TimeSpan.FromMinutes(5);
 
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly ILogger<StorageSummaryService> _logger;
+
+    private readonly Dictionary<string, (long usedBytes, DateTimeOffset updatedAt)> _spaceCache = new(StringComparer.OrdinalIgnoreCase);
 
     private List<StorageSummaryDto>? _cached;
     private DateTimeOffset _expiresAt;
@@ -36,6 +40,7 @@ public sealed class StorageSummaryService
             try
             {
                 var fresh = await CollectAsync(cancellationToken);
+
                 _cached = fresh;
                 _expiresAt = DateTimeOffset.UtcNow.Add(CacheDuration);
 
@@ -68,7 +73,11 @@ public sealed class StorageSummaryService
             throw new FileNotFoundException("Storage configuration missing", configPath);
 
         var configJson = await File.ReadAllTextAsync(configPath, ct);
-        var config = JsonSerializer.Deserialize<Dictionary<string, StorageConfigItem>>(configJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new Dictionary<string, StorageConfigItem>();
+
+        var config = JsonSerializer.Deserialize<Dictionary<string, StorageConfigItem>>(configJson, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        }) ?? new Dictionary<string, StorageConfigItem>();
 
         var startInfo = new ProcessStartInfo("lsblk")
         {
@@ -81,75 +90,77 @@ public sealed class StorageSummaryService
         foreach (var arg in new[] { "-b", "-J", "-o", "UUID,SIZE,TYPE,MOUNTPOINT,PATH,PKNAME" })
             startInfo.ArgumentList.Add(arg);
 
-        using var process = new Process { StartInfo = startInfo };
+        var output = await RunProcessAsync(startInfo, TimeSpan.FromSeconds(5), ct);
 
-        process.Start();
+        using var document = JsonDocument.Parse(output);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        var devices = new Dictionary<string, (bool mounted, long? bytes, string? diskPath, string? mountPoint)>(StringComparer.OrdinalIgnoreCase);
 
-        try
+        foreach (var item in document.RootElement.GetProperty("blockdevices").EnumerateArray())
+            CollectDevices(item, devices);
+
+        var now = DateTimeOffset.UtcNow;
+        var result = new List<StorageSummaryDto>();
+
+        foreach (var item in config)
         {
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            var found = devices.TryGetValue(item.Key, out var device);
+            var powerState = "unknown";
 
-            await process.WaitForExitAsync(timeout.Token);
+            if (found && !string.IsNullOrWhiteSpace(device.diskPath))
+                powerState = await GetPowerStateAsync(device.diskPath, ct);
 
-            var output = await stdoutTask;
-            var error = await stderrTask;
+            long? usedBytes = null;
 
-            if (process.ExitCode != 0)
-                throw new InvalidOperationException($"lsblk failed: {error}");
-
-            using var document = JsonDocument.Parse(output);
-
-            var devices = new Dictionary<string, (bool mounted, long? bytes, string? diskPath, string? mountPoint)>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var item in document.RootElement.GetProperty("blockdevices").EnumerateArray())
-                CollectDevices(item, devices);
-
-            var now = DateTimeOffset.UtcNow;
-            var result = new List<StorageSummaryDto>();
-
-            foreach (var item in config)
+            if (found && device.mounted && !string.IsNullOrWhiteSpace(device.mountPoint))
             {
-                var found = devices.TryGetValue(item.Key, out var device);
-                var powerState = "unknown";
+                var hasCachedSpace = _spaceCache.TryGetValue(item.Key, out var cachedSpace);
 
-                if (found && !string.IsNullOrWhiteSpace(device.diskPath))
-                    powerState = await GetPowerStateAsync(device.diskPath, ct);
-
-                result.Add(new StorageSummaryDto
+                if (powerState == "active")
                 {
-                    Uuid = item.Key,
-                    DisplayName = item.Value.DisplayName,
-                    IsConnected = found,
-                    IsMounted = found && device.mounted,
-                    Device = found ? device.diskPath : null,
-                    MountPoint = found ? device.mountPoint : null,
-                    PowerState = powerState,
-                    TotalBytes = found ? device.bytes : null,
-                    UsedBytes = null,
-                    LastUpdated = now
-                });
+                    var shouldRefresh = !hasCachedSpace || now - cachedSpace.updatedAt >= SpaceCacheDuration;
+
+                    if (shouldRefresh)
+                    {
+                        var freshUsedBytes = await GetUsedBytesAsync(device.mountPoint, ct);
+
+                        if (freshUsedBytes.HasValue)
+                        {
+                            _spaceCache[item.Key] = (freshUsedBytes.Value, DateTimeOffset.UtcNow);
+                            usedBytes = freshUsedBytes.Value;
+                        }
+                    }
+                }
+
+                if (!usedBytes.HasValue && _spaceCache.TryGetValue(item.Key, out var lastKnownSpace))
+                    usedBytes = lastKnownSpace.usedBytes;
             }
 
-            return result;
+            result.Add(new StorageSummaryDto
+            {
+                Uuid = item.Key,
+                DisplayName = item.Value.DisplayName,
+                IsConnected = found,
+                IsMounted = found && device.mounted,
+                Device = found ? device.diskPath : null,
+                MountPoint = found ? device.mountPoint : null,
+                PowerState = powerState,
+                TotalBytes = found ? device.bytes : null,
+                UsedBytes = usedBytes,
+                LastUpdated = now
+            });
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
 
-            throw new TimeoutException("lsblk exceeded 5 seconds");
-        }
+        return result;
     }
 
     private static void CollectDevices(JsonElement element, Dictionary<string, (bool mounted, long? bytes, string? diskPath, string? mountPoint)> result, string? parentDiskPath = null)
     {
         static string? GetText(JsonElement node, string key)
         {
-            return node.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            return node.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
         }
 
         var type = GetText(element, "type");
@@ -213,14 +224,88 @@ public sealed class StorageSummaryService
         startInfo.ArgumentList.Add("-C");
         startInfo.ArgumentList.Add(diskPath);
 
-        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            var output = await RunProcessAsync(startInfo, TimeSpan.FromSeconds(5), ct);
+
+            if (output.Contains("standby", StringComparison.OrdinalIgnoreCase))
+                return "standby";
+
+            if (output.Contains("active/idle", StringComparison.OrdinalIgnoreCase))
+                return "active";
+
+            return "unknown";
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to read power state for {DiskPath}", diskPath);
+            return "unknown";
+        }
+    }
+
+    private async Task<long?> GetUsedBytesAsync(string mountPoint, CancellationToken ct)
+    {
+        if (!Path.IsPathFullyQualified(mountPoint))
+            return null;
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "/usr/bin/df",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        startInfo.ArgumentList.Add("-B1");
+        startInfo.ArgumentList.Add("--output=used");
+        startInfo.ArgumentList.Add("--");
+        startInfo.ArgumentList.Add(mountPoint);
 
         try
         {
-            process.Start();
+            var output = await RunProcessAsync(startInfo, TimeSpan.FromSeconds(5), ct);
 
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            if (lines.Length < 2)
+                throw new InvalidOperationException("df returned no usage data.");
+
+            var value = lines[^1];
+
+            if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var usedBytes) || usedBytes < 0)
+                throw new InvalidOperationException($"Invalid df used bytes value: {value}");
+
+            _logger.LogInformation("Storage usage refreshed for {MountPoint}: {UsedBytes} bytes", mountPoint, usedBytes);
+
+            return usedBytes;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to read storage usage for {MountPoint}", mountPoint);
+            return null;
+        }
+    }
+
+    private static async Task<string> RunProcessAsync(ProcessStartInfo startInfo, TimeSpan timeoutDuration, CancellationToken ct)
+    {
+        using var process = new Process { StartInfo = startInfo };
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(timeoutDuration);
+
+        try
+        {
+            if (!process.Start())
+                throw new InvalidOperationException($"Failed to start {startInfo.FileName}");
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
@@ -231,31 +316,34 @@ public sealed class StorageSummaryService
             var error = await stderrTask;
 
             if (process.ExitCode != 0)
-            {
-                _logger.LogWarning("hdparm failed for {DiskPath}: {Error}", diskPath, error.Trim());
-                return "unknown";
-            }
+                throw new InvalidOperationException($"{startInfo.FileName} failed with exit code {process.ExitCode}: {error.Trim()}");
 
-            if (output.Contains("standby", StringComparison.OrdinalIgnoreCase))
-                return "standby";
-
-            if (output.Contains("active/idle", StringComparison.OrdinalIgnoreCase))
-                return "active";
-
-            return "unknown";
+            return output;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            TryKill(process);
+            throw new TimeoutException($"{startInfo.FileName} exceeded {timeoutDuration.TotalSeconds:0} seconds");
+        }
+        catch
+        {
+            TryKill(process);
+            throw;
+        }
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
-
-            _logger.LogWarning("hdparm timed out for {DiskPath}", diskPath);
-            return "unknown";
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (InvalidOperationException)
         {
-            _logger.LogError(ex, "Failed to read power state for {DiskPath}", diskPath);
-            return "unknown";
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
         }
     }
 }

@@ -1,43 +1,73 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { getStorageSummary } from '../../../../api/storageApi'
 import DashboardStorageCard from '../../../elements/DashboardStorageCard/DashboardStorageCard'
 import './DashboardStorageWidget.css'
 
 function DashboardStorageWidget() {
+  const { t } = useTranslation()
+
   const [drives, setDrives] = useState([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  async function loadStorage() {
-    try {
-      setLoading(true)
-      setError(null)
+  const loadStorage = useCallback(async (signal) => {
+    setLoading(true)
+    setError(null)
 
+    try {
       const data = await getStorageSummary()
-      setDrives(data)
+
+      if (!signal?.aborted) {
+        setDrives(Array.isArray(data) ? data : [])
+      }
     } catch (err) {
-      setError(err.message)
+      if (!signal?.aborted) {
+        setError(err.message)
+      }
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) {
+        setLoading(false)
+      }
     }
-  }
+  }, [])
 
   useEffect(() => {
-    loadStorage()
-  }, [])
+    const controller = new AbortController()
+
+    loadStorage(controller.signal)
+
+    return () => controller.abort()
+  }, [loadStorage])
 
   return (
     <section>
       <div className="widget-header">
-        <h2>Storage</h2>
+        <h2>{t('storage.card-title')}</h2>
 
-        <button onClick={loadStorage} disabled={loading}>
-          {loading ? 'Refreshing...' : 'Refresh'}
+        <button
+          type="button"
+          onClick={() => loadStorage()}
+          disabled={loading}
+        >
+          {loading ? t('storage.refreshing') : t('storage.refresh')}
         </button>
       </div>
 
-      {error && <div className="panel error">{error}</div>}
+      {error && (
+        <div className="panel error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {loading && drives.length === 0 && (
+        <p>{t('storage.loading')}</p>
+      )}
+
+      {!loading && !error && drives.length === 0 && (
+        <p>{t('storage.notAvailable')}</p>
+      )}
 
       <div className="dashboard-storage-grid">
         {drives.map((drive) => (

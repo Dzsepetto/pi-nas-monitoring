@@ -1,5 +1,6 @@
+
 {
-    "layout": {
+  "layout": {
     "title": "Pi Admin",
     "dashboard": "Dashboard",
     "services": "Szolgáltatások",
@@ -12,7 +13,6 @@
     "title": "Háttértárak",
     "sub-title": "Meghajtók, tárhelyhasználat és állapot",
     "card-title": "Tárhely",
-
     "used": "Használt",
     "free": "Szabad",
     "total": "Összes",
@@ -27,17 +27,40 @@
     "notMounted": "Nincs csatolva",
     "noDevice": "Nincs eszköz",
     "notAvailable": "N/A",
+    "noData": "Nincs adat",
     "hours": "óra",
-
+    "powerState": "Energiaállapot",
+    "mountStatus": "Csatolási állapot",
+    "mountPoint": "Csatolási pont",
+    "usage": "Kihasználtság",
+    "serialNumber": "Sorozatszám",
+    "interface": "Interfész",
+    "standby": "Készenlét",
+    "unknown": "Ismeretlen",
     "loading": "Betöltés...",
     "refresh": "Frissítés",
     "refreshing": "Frissítés..."
   },
-
   "storageDetail": {
     "title": "Háttértár részletei",
     "sub-title": "Részletes információk a kiválasztott meghajtóról",
-    "card-title": "Meghajtó adatai"
+    "card-title": "Meghajtó adatai",
+    "diagnosticsTitle": "HDSentinel diagnosztika",
+    "lastUpdated": "Utolsó sikeres frissítés",
+    "noDiagnostics": "Nincs adat",
+    "fresh": "Friss",
+    "stale": "Elavult",
+    "lastError": "Legutóbbi diagnosztikai hiba",
+    "noDiagnosticsMessage": "Ehhez a meghajtóhoz még nem áll rendelkezésre diagnosztikai adat.",
+    "staleDiagnosticsMessage": "A diagnosztikai adatok régebbiek 5 percnél. A korábbi értékek továbbra is megtekinthetők.",
+    "refreshDiagnostics": "Diagnosztika frissítése",
+    "refreshingDiagnostics": "Diagnosztika folyamatban...",
+    "wakeWarning": "A vizsgálat mindkét konfigurált merevlemezt felébresztheti.",
+    "confirmTitle": "HDSentinel-vizsgálat indítása",
+    "confirmDescription": "A diagnosztika a konfigurált merevlemezeket vizsgálja, ezért az alvó HDD-k is felébredhetnek. A vizsgálat akár 3 percig is eltarthat.",
+    "confirmQuestion": "Biztosan elindítod?",
+    "cancel": "Mégse",
+    "startScan": "Vizsgálat indítása"
   },
   "settings": {
     "title": "Beállítások",
@@ -52,16 +75,16 @@
     "pink": "Pink"
   },
   "dashboard": {
-    "health" : "Health",
-    "total-space" : "Összes Hely",
-    "space" : "Szabad tárhely"
+    "health": "Health",
+    "total-space": "Összes Hely",
+    "space": "Szabad tárhely"
   },
-    "service": {
-    "title" : "Szolgáltatások",
-    "sub-title" : "Tailscale, Samba, hd-idle állapota",
-    "card-title" : "Szolgáltatás státuszok",
+  "service": {
+    "title": "Szolgáltatások",
+    "sub-title": "Tailscale, Samba, hd-idle állapota",
+    "card-title": "Szolgáltatás státuszok",
     "running": "Fut",
     "not-running": "Nem fut",
-    "refresh" : "Frissítés"
+    "refresh": "Frissítés"
   }
 }

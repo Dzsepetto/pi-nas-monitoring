@@ -1,124 +1,139 @@
-import './StorageOverviewCard.css'
+
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import './StorageOverviewCard.css'
 
 function StorageOverviewCard({ drive }) {
   const navigate = useNavigate()
   const { t } = useTranslation()
 
-  const usedPercent = drive.usedPercent ?? 0
-  const healthPercent = drive.healthPercent ?? null
+  const hasUsage = drive.totalBytes > 0 && drive.usedBytes != null
+  const usedPercent = hasUsage
+    ? Math.min(100, Math.max(0, drive.usedBytes / drive.totalBytes * 100))
+    : null
 
-  function getHealthColor(value) {
-    if (value === null || value === undefined) return '#64748b'
-    if (value >= 90) return '#22c55e'
-    if (value >= 70) return '#f59e0b'
-    return '#ef4444'
+  function formatBytes(bytes) {
+    if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return '–'
+    if (bytes === 0) return '0 B'
+
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+    const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+
+    return `${(bytes / 1024 ** index).toFixed(2)} ${units[index]}`
+  }
+
+  function getPowerState() {
+    if (!drive.isConnected) return t('storage.notConnected')
+    if (!drive.isMounted) return t('storage.notMounted')
+
+    switch (drive.powerState?.toLowerCase()) {
+      case 'active':
+      case 'active/idle':
+        return t('storage.active')
+      case 'standby':
+        return t('storage.standby')
+      default:
+        return t('storage.unknown')
+    }
+  }
+
+  function getPowerStateClass() {
+    if (!drive.isConnected || !drive.isMounted) return 'inactive'
+
+    switch (drive.powerState?.toLowerCase()) {
+      case 'active':
+      case 'active/idle':
+        return 'active'
+      case 'standby':
+        return 'standby'
+      default:
+        return 'unknown'
+    }
   }
 
   function openDetails() {
-    console.log(`EZ a uuid: ${drive.uuid}`)
-    navigate(`/storage/${drive.uuid}`)
-  }
-
-  function getStatusText() {
-    if (!drive.isConnected) return t('storage.notConnected')
-    if (!drive.isMounted) return t('storage.notMounted')
-    return t('storage.active')
+    navigate(`/storage/${encodeURIComponent(drive.uuid)}`)
   }
 
   return (
-    <section className="panel storage-overview-card clickable" onClick={openDetails}>
+    <article
+      className="panel storage-overview-card"
+      role="link"
+      tabIndex={0}
+      onClick={openDetails}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          openDetails()
+        }
+      }}
+    >
       <div className="storage-overview-header">
         <div>
           <h3>{drive.displayName}</h3>
           <p>{drive.mountPoint || drive.device || t('storage.noDevice')}</p>
         </div>
 
-        <span className={drive.isMounted ? 'badge active' : 'badge inactive'}>
-          {getStatusText()}
+        <span className={`badge ${drive.isMounted ? 'active' : 'inactive'}`}>
+          {drive.isMounted ? t('storage.active') : getPowerState()}
         </span>
       </div>
 
       <div className="storage-overview-main">
         <div className="storage-overview-chart">
-          <svg viewBox="0 0 120 120">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
             <circle className="chart-bg" cx="60" cy="60" r="52" />
 
-            <circle
-              className="chart-progress"
-              cx="60"
-              cy="60"
-              r="52"
-              style={{
-                strokeDasharray: `${usedPercent * 3.268} 326.8`
-              }}
-            />
+            {usedPercent !== null && (
+              <circle
+                className="chart-progress"
+                cx="60"
+                cy="60"
+                r="52"
+                style={{
+                  strokeDasharray: `${usedPercent / 100 * 326.73} 326.73`
+                }}
+              />
+            )}
 
-            <text
-              x="50%"
-              y="50%"
-              dominantBaseline="middle"
-              textAnchor="middle"
-            >
-              {usedPercent.toFixed(0)}%
+            <text x="50%" y="50%" dominantBaseline="middle" textAnchor="middle">
+              {usedPercent !== null ? `${usedPercent.toFixed(0)}%` : '–'}
             </text>
           </svg>
 
-          <span>{t('storage.title')}</span>
+          <span>{t('storage.used')}</span>
         </div>
 
         <div className="storage-overview-info">
           <div>
             <span>{t('storage.used')}</span>
-            <strong>{drive.usedText || '-'}</strong>
-          </div>
-
-          <div>
-            <span>{t('storage.free')}</span>
-            <strong>{drive.freeText || '-'}</strong>
+            <strong>{formatBytes(drive.usedBytes)}</strong>
           </div>
 
           <div>
             <span>{t('storage.total')}</span>
-            <strong>{drive.totalText || '-'}</strong>
+            <strong>{formatBytes(drive.totalBytes)}</strong>
           </div>
 
           <div>
-            <span>{t('storage.health')}</span>
-            <strong style={{ color: getHealthColor(healthPercent) }}>
-              {healthPercent !== null ? `${healthPercent}%` : t('storage.notAvailable')}
-            </strong>
-          </div>
-
-          <div>
-            <span>{t('storage.temperature')}</span>
-            <strong>
-              {drive.temperatureC !== null ? `${drive.temperatureC} °C` : t('storage.notAvailable')}
-            </strong>
-          </div>
-
-          <div>
-            <span>{t('storage.powerOnHours')}</span>
-            <strong>
-              {drive.powerOnHours !== null
-                ? `${drive.powerOnHours} ${t('storage.hours')}`
-                : t('storage.notAvailable')}
+            <span>{t('storage.powerState')}</span>
+            <strong className={`storage-power-state ${getPowerStateClass()}`}>
+              {getPowerState()}
             </strong>
           </div>
 
           <div>
             <span>{t('storage.device')}</span>
-            <strong>{drive.device || '-'}</strong>
+            <strong>{drive.device || '–'}</strong>
           </div>
 
           <div>
-            <span>{t('storage.model')}</span>
-            <strong>{drive.model || '-'}</strong>
+            <span>{t('storage.mountPoint')}</span>
+            <strong>{drive.mountPoint || '–'}</strong>
           </div>
         </div>
       </div>
-    </section>
+    </article>
   )
 }
 

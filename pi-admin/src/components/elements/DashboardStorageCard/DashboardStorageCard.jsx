@@ -8,70 +8,102 @@ function DashboardStorageCard({ drive }) {
   const { t } = useTranslation()
 
   function openDetails() {
-    navigate(`/storage/${drive.uuid}`)
+    navigate(`/storage/${encodeURIComponent(drive.uuid)}`)
   }
 
   function formatBytes(bytes) {
-    if (bytes == null) return '-'
+    if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
+      return '–'
+    }
 
-    const tb = bytes / 1_000_000_000_000
+    if (bytes === 0) return '0 B'
 
-    if (tb >= 1) return `${tb.toFixed(2)} TB`
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+    const index = Math.min(
+      Math.floor(Math.log(bytes) / Math.log(1024)),
+      units.length - 1
+    )
 
-    const gb = bytes / 1_000_000_000
-    return `${gb.toFixed(2)} GB`
+    return `${(bytes / 1024 ** index).toFixed(2)} ${units[index]}`
   }
 
   function getPowerState() {
-    if (!drive.isConnected) return 'Disconnected'
+    if (!drive.isConnected) {
+      return {
+        label: t('storage.notConnected'),
+        className: 'inactive'
+      }
+    }
 
-    switch (drive.powerState) {
-      case 'standby':
-        return 'Standby'
+    if (!drive.isMounted) {
+      return {
+        label: t('storage.notMounted'),
+        className: 'inactive'
+      }
+    }
+
+    switch (drive.powerState?.toLowerCase()) {
       case 'active':
-        return 'Active'
+      case 'active/idle':
+        return {
+          label: t('storage.active'),
+          className: 'active'
+        }
+
+      case 'standby':
+        return {
+          label: 'Standby',
+          className: 'standby'
+        }
+
       default:
-        return 'Unknown'
+        return {
+          label: t('storage.notAvailable'),
+          className: 'unknown'
+        }
     }
   }
 
-  function getPowerStateClass() {
-    if (!drive.isConnected) return 'inactive'
-
-    switch (drive.powerState) {
-      case 'standby':
-        return 'standby'
-      case 'active':
-        return 'active'
-      default:
-        return 'unknown'
-    }
-  }
+  const powerState = getPowerState()
 
   return (
     <article
       className="dashboard-storage-card panel"
+      role="link"
+      tabIndex={0}
       onClick={openDetails}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          openDetails()
+        }
+      }}
+      aria-label={`${drive.displayName} - ${t('storageDetail.title')}`}
     >
       <div className="dashboard-storage-header">
         <h3>{drive.displayName}</h3>
 
-        <span className={drive.isMounted ? 'badge active' : 'badge inactive'}>
-          {drive.isMounted ? 'Mounted' : 'Offline'}
+        <span className={`badge ${drive.isMounted ? 'active' : 'inactive'}`}>
+          {drive.isMounted ? t('storage.active') : t('storage.notMounted')}
         </span>
       </div>
 
       <div className="dashboard-storage-info">
         <div>
           <span>Power state</span>
-          <strong className={`power-state ${getPowerStateClass()}`}>
-            {getPowerState()}
+          <strong className={`power-state ${powerState.className}`}>
+            {powerState.label}
           </strong>
         </div>
 
         <div>
           <span>{t('dashboard.total-space')}</span>
           <strong>{formatBytes(drive.totalBytes)}</strong>
+        </div>
+
+        <div>
+          <span>{t('storage.used')}</span>
+          <strong>{formatBytes(drive.usedBytes)}</strong>
         </div>
       </div>
     </article>
