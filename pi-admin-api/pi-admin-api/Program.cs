@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using pi_admin_api.Models.Photos;
 using pi_admin_api.Services;
 using pi_admin_api.Services.Interfaces;
 using System.Text;
-using YourProject.Services;
 
 DotNetEnv.Env.Load();
 
@@ -85,8 +85,19 @@ builder.Services.AddSingleton<StorageSummaryService>();
 builder.Services.AddSingleton<IHDSentinelService, HDSentinelService>();
 builder.Services.AddSingleton<DiskDiagnosticsCache>();
 builder.Services.AddScoped<StorageDetailService>();
-#endregion
 
+builder.Services
+    .AddOptions<PhotoOptions>()
+    .Bind(builder.Configuration.GetSection("Photos"))
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.RootPath)
+            && Path.IsPathFullyQualified(options.RootPath),
+        "Photos:RootPath must be an absolute path."
+    )
+    .ValidateOnStart();
+
+builder.Services.AddSingleton<IPhotoService, PhotoService>();
+#endregion
 //
 
 //

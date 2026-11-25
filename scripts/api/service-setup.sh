@@ -38,4 +38,19 @@ sudo systemctl enable "$SERVICE_NAME"
 echo "Restarting service..."
 sudo systemctl restart "$SERVICE_NAME"
 
-echo "Systemd service installed and started."
+echo "Checking service status..."
+
+for ((i=1; i<=10; i++)); do
+    sleep 1
+
+    if ! sudo systemctl is-active --quiet "$SERVICE_NAME"; then
+        echo "ERROR: API service failed to start."
+
+        sudo systemctl status "$SERVICE_NAME" --no-pager -l || true
+        sudo journalctl -u "$SERVICE_NAME" -n 30 --no-pager || true
+
+        exit 1
+    fi
+done
+
+echo "Systemd service installed and started successfully."

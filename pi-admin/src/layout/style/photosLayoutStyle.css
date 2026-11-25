@@ -1,0 +1,107 @@
+.photos-app {
+  --photos-background: #ffffff;
+  --photos-surface: #f5f5f7;
+  --photos-text: #1d1d1f;
+  --photos-secondary: #86868b;
+  --photos-border: #e5e5ea;
+  --photos-accent: #007aff;
+
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--photos-background);
+  color: var(--photos-text);
+  font-family: -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+}
+
+.photos-app *,
+.photos-app *::before,
+.photos-app *::after {
+  box-sizing: border-box;
+}
+
+.photos-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  min-height: 64px;
+  padding: 12px 24px;
+  padding-top: max(12px, env(safe-area-inset-top));
+
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+
+  border-bottom: 1px solid var(--photos-border);
+}
+
+.photos-brand {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+  color: var(--photos-text);
+  text-decoration: none;
+}
+
+.photos-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.photos-header-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 9px 14px;
+  min-height: 40px;
+
+  border: none;
+  border-radius: 10px;
+
+  background: var(--photos-surface);
+  color: var(--photos-accent);
+
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.photos-header-button:hover {
+  opacity: 0.75;
+}
+
+.photos-content {
+  width: 100%;
+  min-width: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 600px) {
+  .photos-header {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .photos-brand {
+    font-size: 20px;
+  }
+
+  .photos-header-actions {
+    gap: 6px;
+  }
+
+  .photos-header-button {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+}

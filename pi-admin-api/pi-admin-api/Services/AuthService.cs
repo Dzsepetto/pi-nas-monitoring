@@ -6,7 +6,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 
-namespace YourProject.Services;
+namespace pi_admin_api.Services;
 
 public class AuthService : IAuthService
 {

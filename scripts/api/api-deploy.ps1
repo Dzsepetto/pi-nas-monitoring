@@ -1,4 +1,3 @@
-
 $ErrorActionPreference = "Stop"
 
 $SCRIPTS_ROOT = Split-Path $PSScriptRoot -Parent
@@ -14,6 +13,7 @@ try {
         -LocalScript (Join-Path $PSScriptRoot "deploy.sh") `
         -SourceKey "LOCAL_PUBLISH" `
         -RemoteKey "REMOTE_PUBLISH" `
+        -RequiredFile ".env" `
         -ScriptsRoot $SCRIPTS_ROOT
 }
 catch {

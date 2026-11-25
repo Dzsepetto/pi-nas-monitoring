@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 
 import AppLayout from '../layout/AppLayout'
+import PhotosLayout from '../layout/PhotosLayout'
 import ProtectedRoute from './ProtectedRoute'
 
 import LoginPage from '../pages/LoginPage'
@@ -10,6 +11,8 @@ import NotFoundPage from '../pages/NotFoundPage'
 import DashboardPage from '../pages/DashboardPage'
 import StorageDetailPage from '../pages/StorageDetailPage'
 import SettingsPage from '../pages/SettingsPage'
+
+import PhotoLibraryPage from '../pages/photos/PhotoLibraryPage'
 
 export const router = createBrowserRouter([
   {
@@ -38,14 +41,24 @@ export const router = createBrowserRouter([
             path: '/storage',
             element: <StoragePage />
           },
-                    {
+          {
             path: '/storage/:uuid',
             element: <StorageDetailPage />
           },
           {
             path: '/settings',
             element: <SettingsPage />
-          },
+          }
+        ]
+      },
+      {
+        path: '/photos',
+        element: <PhotosLayout />,
+        children: [
+          {
+            index: true,
+            element: <PhotoLibraryPage />
+          }
         ]
       }
     ]

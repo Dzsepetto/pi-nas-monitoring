@@ -174,7 +174,11 @@ function Send-DeployDirectory {
     $source = Join-Path $LocalPath "."
 
     Invoke-DeployCommand -Command "scp" -Arguments @(
+        "-v",
         "-r",
+        "-o", "ConnectTimeout=10",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=3",
         $source,
         "${Target}:${RemotePath}/"
     )
