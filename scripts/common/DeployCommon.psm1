@@ -1,4 +1,3 @@
-
 # ===== LOGGING =====
 
 function Initialize-DeployLog {
@@ -63,6 +62,22 @@ function Invoke-DeployCommand {
         [string[]]$Arguments
     )
 
+    if ($Command -in @("ssh", "scp")) {
+        $Arguments = @(
+            "-o", "BatchMode=yes",
+            "-o", "IdentitiesOnly=yes",
+            "-o", "PasswordAuthentication=no",
+            "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=3",
+            "-i", "$env:USERPROFILE\.ssh\mininas_ed25519"
+        ) + $Arguments
+    }
+
+    if ($Command -eq "ssh" -and $Arguments -notcontains "-tt") {
+        $Arguments = @("-n", "-T") + $Arguments
+    }
+
     Write-DeployLog "Executing $Command"
 
     $previousPreference = $ErrorActionPreference
@@ -93,7 +108,8 @@ function Assert-DeployFiles {
     param(
         [string]$Source,
         [string]$Script,
-        [string]$RequiredFile
+        [string]$RequiredFile,
+        [string[]]$AdditionalScripts = @()
     )
 
     if (!(Test-Path -LiteralPath $Source -PathType Container)) {
@@ -114,6 +130,20 @@ function Assert-DeployFiles {
     elseif (!(Get-ChildItem -LiteralPath $Source -Force |
               Select-Object -First 1)) {
         throw "Source directory is empty."
+    }
+
+    foreach ($additionalScript in $AdditionalScripts) {
+        if (!(Test-Path -LiteralPath $additionalScript -PathType Leaf)) {
+            throw "Additional script not found: $additionalScript"
+        }
+
+        $scriptName = Split-Path $additionalScript -Leaf
+
+        if ($scriptName -notmatch '^[a-zA-Z0-9_-]+\.sh$') {
+            throw "Invalid additional script name: $scriptName"
+        }
+
+        Write-DeployLog "Additional script validated: $scriptName"
     }
 }
 
@@ -149,7 +179,6 @@ function Test-DeployConnection {
     Write-DeployLog "Checking SSH connection..."
 
     Invoke-DeployCommand -Command "ssh" -Arguments @(
-        "-o", "ConnectTimeout=10",
         $Target,
         "echo SSH_OK"
     )
@@ -162,11 +191,25 @@ function Send-DeployDirectory {
         [string]$RemotePath
     )
 
-    Write-DeployLog "Preparing remote directory..."
+    if ($RemotePath -cnotin @(
+        "/home/bencedmin/deploy/api/publish",
+        "/home/bencedmin/deploy/web/dist"
+    )) {
+        throw "Unsafe remote directory: $RemotePath"
+    }
+
+    Write-DeployLog "Creating remote directory..."
 
     Invoke-DeployCommand -Command "ssh" -Arguments @(
         $Target,
-        "mkdir -p '$RemotePath' && find '$RemotePath' -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +"
+        "mkdir -p '$RemotePath'"
+    )
+
+    Write-DeployLog "Cleaning remote directory..."
+
+    Invoke-DeployCommand -Command "ssh" -Arguments @(
+        $Target,
+        "timeout 30s find '$RemotePath' -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +"
     )
 
     Write-DeployLog "Uploading directory..."
@@ -174,14 +217,12 @@ function Send-DeployDirectory {
     $source = Join-Path $LocalPath "."
 
     Invoke-DeployCommand -Command "scp" -Arguments @(
-        "-v",
         "-r",
-        "-o", "ConnectTimeout=10",
-        "-o", "ServerAliveInterval=15",
-        "-o", "ServerAliveCountMax=3",
         $source,
         "${Target}:${RemotePath}/"
     )
+
+    Write-DeployLog "Upload completed."
 }
 
 function Install-DeployScript {
@@ -191,10 +232,12 @@ function Install-DeployScript {
         [string]$RemoteScript
     )
 
-    Write-DeployLog "Uploading deploy script..."
+    $scriptName = Split-Path $LocalScript -Leaf
+
+    Write-DeployLog "Uploading script: $scriptName"
 
     $tempName = "deploy-" + [guid]::NewGuid().ToString() + ".sh"
-    $remoteTemp = "/mnt/hdd/$tempName"
+    $remoteTemp = "/home/bencedmin/deploy/tmp/$tempName"
     $localTemp = Convert-ToLinuxScript -Source $LocalScript
 
     try {
@@ -203,19 +246,21 @@ function Install-DeployScript {
             "${Target}:${remoteTemp}"
         )
 
-        Write-DeployLog "Installing deploy script..."
+        Write-DeployLog "Installing script: $RemoteScript"
 
         $remoteDirectory = $RemoteScript.Substring(
             0, $RemoteScript.LastIndexOf("/")
         )
 
-        $command = "sudo mkdir -p '$remoteDirectory' && sudo install -m 755 '$remoteTemp' '$RemoteScript' && rm -f '$remoteTemp'"
+        $command = "sudo mkdir -p '$remoteDirectory' && sudo install -o root -g root -m 755 '$remoteTemp' '$RemoteScript' && rm -f '$remoteTemp'"
 
         Invoke-DeployCommand -Command "ssh" -Arguments @(
             "-tt",
             $Target,
             $command
         )
+
+        Write-DeployLog "Script installed: $scriptName"
     }
     finally {
         Remove-Item -LiteralPath $localTemp -Force -ErrorAction SilentlyContinue
@@ -247,7 +292,8 @@ function Start-Deployment {
         [string]$SourceKey,
         [string]$RemoteKey,
         [string]$RequiredFile,
-        [string]$ScriptsRoot
+        [string]$ScriptsRoot,
+        [string[]]$AdditionalScripts = @()
     )
 
     Initialize-DeployLog -Name $Name -ScriptsRoot $ScriptsRoot
@@ -277,6 +323,7 @@ function Start-Deployment {
         $remoteScript = $config["REMOTE_SCRIPT"]
 
         # Validate configured remote paths before using them in shell commands.
+
         foreach ($path in @($remote, $remoteScript)) {
             if ($path -notmatch '^/[a-zA-Z0-9_./-]+$' -or
                 $path -match '(^|/)\.\.(/|$)' -or
@@ -285,31 +332,87 @@ function Start-Deployment {
             }
         }
 
+        if ($remoteScript -cnotin @(
+            "/admin/pi-admin-api/deploy.sh",
+            "/admin/web/setup-web.sh"
+        )) {
+            throw "Unsafe remote script path: $remoteScript"
+        }
+
+        $remoteDirectory = $remoteScript.Substring(
+            0, $remoteScript.LastIndexOf("/")
+        )
+
         Write-DeployLog "Target: $target"
+
+        # ===== STEP 1 =====
 
         Write-DeployLog "[1/5] Validating files..."
 
         Assert-DeployFiles `
             -Source $source `
             -Script $LocalScript `
-            -RequiredFile $RequiredFile
+            -RequiredFile $RequiredFile `
+            -AdditionalScripts $AdditionalScripts
+
+        $scriptDestinations = @($remoteScript)
+
+        foreach ($additionalScript in $AdditionalScripts) {
+            $scriptName = Split-Path $additionalScript -Leaf
+            $additionalRemoteScript = "$remoteDirectory/$scriptName"
+
+            if ($scriptDestinations -contains $additionalRemoteScript) {
+                throw "Duplicate script destination: $additionalRemoteScript"
+            }
+
+            $scriptDestinations += $additionalRemoteScript
+        }
+
+        # ===== STEP 2 =====
 
         Write-DeployLog "[2/5] SSH connection..."
+
         Test-DeployConnection -Target $target
 
+        Invoke-DeployCommand -Command "ssh" -Arguments @(
+            $target,
+            "mkdir -p /home/bencedmin/deploy/tmp"
+        )
+
+        # ===== STEP 3 =====
+
         Write-DeployLog "[3/5] Uploading application..."
+
         Send-DeployDirectory `
             -Target $target `
             -LocalPath $source `
             -RemotePath $remote
 
-        Write-DeployLog "[4/5] Installing deploy script..."
+        # ===== STEP 4 =====
+
+        Write-DeployLog "[4/5] Installing deploy scripts..."
+
         Install-DeployScript `
             -Target $target `
             -LocalScript $LocalScript `
             -RemoteScript $remoteScript
 
+        foreach ($additionalScript in $AdditionalScripts) {
+            $scriptName = Split-Path $additionalScript -Leaf
+            $additionalRemoteScript = "$remoteDirectory/$scriptName"
+
+            Write-DeployLog "Installing additional script: $scriptName"
+
+            Install-DeployScript `
+                -Target $target `
+                -LocalScript $additionalScript `
+                -RemoteScript $additionalRemoteScript
+        }
+
+        # ===== STEP 5 =====
+
         Write-DeployLog "[5/5] Executing deployment..."
+
         Start-RemoteDeploy `
             -Target $target `
             -RemoteScript $remoteScript

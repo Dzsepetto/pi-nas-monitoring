@@ -1,4 +1,3 @@
-
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -65,20 +64,11 @@ public sealed class StorageSummaryService
         }
     }
 
+    private sealed record BlockDevice(string Path, string? Uuid, string? Label,
+        string? Model, string? Type, string? DiskPath, string? MountPoint, long? Bytes);
+
     private async Task<List<StorageSummaryDto>> CollectAsync(CancellationToken ct)
     {
-        var configPath = Path.Combine(AppContext.BaseDirectory, "Data", "storageConfig.json");
-
-        if (!File.Exists(configPath))
-            throw new FileNotFoundException("Storage configuration missing", configPath);
-
-        var configJson = await File.ReadAllTextAsync(configPath, ct);
-
-        var config = JsonSerializer.Deserialize<Dictionary<string, StorageConfigItem>>(configJson, new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true
-        }) ?? new Dictionary<string, StorageConfigItem>();
-
         var startInfo = new ProcessStartInfo("lsblk")
         {
             RedirectStandardOutput = true,
@@ -87,119 +77,114 @@ public sealed class StorageSummaryService
             CreateNoWindow = true
         };
 
-        foreach (var arg in new[] { "-b", "-J", "-o", "UUID,SIZE,TYPE,MOUNTPOINT,PATH,PKNAME" })
+        foreach (var arg in new[] { "-b", "-J", "--tree", "-o",
+            "NAME,PATH,UUID,LABEL,MODEL,SIZE,TYPE,MOUNTPOINT,PKNAME" })
             startInfo.ArgumentList.Add(arg);
 
         var output = await RunProcessAsync(startInfo, TimeSpan.FromSeconds(5), ct);
-
         using var document = JsonDocument.Parse(output);
-
-        var devices = new Dictionary<string, (bool mounted, long? bytes, string? diskPath, string? mountPoint)>(StringComparer.OrdinalIgnoreCase);
+        var devices = new Dictionary<string, BlockDevice>(StringComparer.Ordinal);
 
         foreach (var item in document.RootElement.GetProperty("blockdevices").EnumerateArray())
             CollectDevices(item, devices);
 
         var now = DateTimeOffset.UtcNow;
         var result = new List<StorageSummaryDto>();
+        var powerStates = new Dictionary<string, string>(StringComparer.Ordinal);
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var uuidCounts = devices.Values.Where(d => !string.IsNullOrWhiteSpace(d.Uuid))
+            .GroupBy(d => d.Uuid!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
-        foreach (var item in config)
+        foreach (var device in devices.Values.OrderBy(d => d.Path, StringComparer.Ordinal))
         {
-            var found = devices.TryGetValue(item.Key, out var device);
+            // Preserve filesystem UUIDs; use a URL-safe device ID when absent or duplicated.
+            var id = !string.IsNullOrWhiteSpace(device.Uuid) && uuidCounts[device.Uuid] == 1
+                ? device.Uuid : "device-" + Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(device.Path));
+            if (!ids.Add(id))
+                continue;
+
             var powerState = "unknown";
-
-            if (found && !string.IsNullOrWhiteSpace(device.diskPath))
-                powerState = await GetPowerStateAsync(device.diskPath, ct);
-
-            long? usedBytes = null;
-
-            if (found && device.mounted && !string.IsNullOrWhiteSpace(device.mountPoint))
+            if (device.DiskPath is not null && Regex.IsMatch(device.DiskPath, @"^/dev/sd[a-z]+$"))
             {
-                var hasCachedSpace = _spaceCache.TryGetValue(item.Key, out var cachedSpace);
-
-                if (powerState == "active")
+                if (!powerStates.TryGetValue(device.DiskPath, out powerState))
                 {
-                    var shouldRefresh = !hasCachedSpace || now - cachedSpace.updatedAt >= SpaceCacheDuration;
-
-                    if (shouldRefresh)
-                    {
-                        var freshUsedBytes = await GetUsedBytesAsync(device.mountPoint, ct);
-
-                        if (freshUsedBytes.HasValue)
-                        {
-                            _spaceCache[item.Key] = (freshUsedBytes.Value, DateTimeOffset.UtcNow);
-                            usedBytes = freshUsedBytes.Value;
-                        }
-                    }
+                    powerState = await GetPowerStateAsync(device.DiskPath, ct);
+                    powerStates[device.DiskPath] = powerState;
                 }
+            }
 
-                if (!usedBytes.HasValue && _spaceCache.TryGetValue(item.Key, out var lastKnownSpace))
+            var mounted = !string.IsNullOrWhiteSpace(device.MountPoint) &&
+                Path.IsPathFullyQualified(device.MountPoint);
+            long? usedBytes = null;
+            if (mounted)
+            {
+                var cacheKey = id + "|" + device.MountPoint;
+                var hasCachedSpace = _spaceCache.TryGetValue(cacheKey, out var cachedSpace);
+                // Do not intentionally query a disk known to be in standby.
+                if (powerState != "standby" && (!hasCachedSpace || now - cachedSpace.updatedAt >= SpaceCacheDuration))
+                {
+                    var fresh = await GetUsedBytesAsync(device.MountPoint!, ct);
+                    if (fresh.HasValue)
+                        _spaceCache[cacheKey] = (fresh.Value, DateTimeOffset.UtcNow);
+                }
+                if (_spaceCache.TryGetValue(cacheKey, out var lastKnownSpace))
                     usedBytes = lastKnownSpace.usedBytes;
             }
 
             result.Add(new StorageSummaryDto
             {
-                Uuid = item.Key,
-                DisplayName = item.Value.DisplayName,
-                IsConnected = found,
-                IsMounted = found && device.mounted,
-                Device = found ? device.diskPath : null,
-                MountPoint = found ? device.mountPoint : null,
+                Uuid = id,
+                DisplayName = device.Label ?? device.Model ?? device.Path,
+                IsConnected = true,
+                IsMounted = mounted,
+                Device = device.DiskPath ?? device.Path,
+                MountPoint = mounted ? device.MountPoint : null,
                 PowerState = powerState,
-                TotalBytes = found ? device.bytes : null,
+                TotalBytes = device.Bytes,
                 UsedBytes = usedBytes,
                 LastUpdated = now
             });
         }
-
         return result;
     }
 
-    private static void CollectDevices(JsonElement element, Dictionary<string, (bool mounted, long? bytes, string? diskPath, string? mountPoint)> result, string? parentDiskPath = null)
+    private static void CollectDevices(JsonElement element,
+        Dictionary<string, BlockDevice> result, string? parentDiskPath = null)
     {
         static string? GetText(JsonElement node, string key)
         {
-            return node.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
-                ? value.GetString()
-                : null;
+            if (!node.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.String)
+                return null;
+            var text = value.GetString()?.Trim();
+            return string.IsNullOrWhiteSpace(text) ? null : text;
         }
 
-        var type = GetText(element, "type");
         var path = GetText(element, "path");
-        var uuid = GetText(element, "uuid");
-        var pkname = GetText(element, "pkname");
-        var mountPoint = GetText(element, "mountpoint");
-
+        var type = GetText(element, "type");
         if (type == "disk")
             parentDiskPath = path;
 
-        if (type == "part" && !string.IsNullOrWhiteSpace(pkname))
-            parentDiskPath = "/dev/" + pkname;
-
-        if (!string.IsNullOrWhiteSpace(uuid))
+        long? bytes = null;
+        if (element.TryGetProperty("size", out var size))
         {
-            long? bytes = null;
+            if (size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var numeric))
+                bytes = numeric;
+            else if (size.ValueKind == JsonValueKind.String && long.TryParse(size.GetString(), out var parsed))
+                bytes = parsed;
+        }
 
-            if (element.TryGetProperty("size", out var size))
-            {
-                if (size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var numeric))
-                    bytes = numeric;
-                else if (size.ValueKind == JsonValueKind.String && long.TryParse(size.GetString(), out var parsed))
-                    bytes = parsed;
-            }
-
-            result[uuid] = (
-                mounted: !string.IsNullOrWhiteSpace(mountPoint),
-                bytes: bytes,
-                diskPath: parentDiskPath,
-                mountPoint: mountPoint
-            );
+        if (path is not null)
+        {
+            var diskPath = type is "disk" or "part" ? parentDiskPath : path;
+            result.TryAdd(path, new BlockDevice(path, GetText(element, "uuid"),
+                GetText(element, "label"), GetText(element, "model"), type,
+                diskPath, GetText(element, "mountpoint"), bytes));
         }
 
         if (element.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array)
-        {
             foreach (var child in children.EnumerateArray())
                 CollectDevices(child, result, parentDiskPath);
-        }
     }
 
     private async Task<string> GetPowerStateAsync(string diskPath, CancellationToken ct)

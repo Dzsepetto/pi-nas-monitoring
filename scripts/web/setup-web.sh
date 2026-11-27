@@ -2,12 +2,11 @@
 
 set -e
 
-SOURCE_DIR="/mnt/hdd/dist"
+SOURCE_DIR="/home/bencedmin/deploy/web/dist"
 TARGET_DIR="/var/www/pi-admin"
 NGINX_CONFIG="/etc/nginx/sites-available/pi-admin"
 NGINX_SITE_LINK="/etc/nginx/sites-enabled/pi-admin"
 BACKEND_URL="http://127.0.0.1:5000/api/"
-PUBLIC_URL="http://100.x.x.x"
 
 echo "===== Pi Admin Web Deploy ====="
 
@@ -59,5 +58,3 @@ sudo systemctl enable nginx
 sudo systemctl restart nginx
 
 echo "Web deploy completed."
-echo "Open:"
-echo "$PUBLIC_URL"

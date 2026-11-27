@@ -4,6 +4,9 @@ using Microsoft.OpenApi.Models;
 using pi_admin_api.Models.Photos;
 using pi_admin_api.Services;
 using pi_admin_api.Services.Interfaces;
+using pi_admin_api.Repositories;
+using pi_admin_api.Repositories.Interfaces;
+using pi_admin_api.Data;
 using System.Text;
 
 DotNetEnv.Env.Load();
@@ -85,6 +88,9 @@ builder.Services.AddSingleton<StorageSummaryService>();
 builder.Services.AddSingleton<IHDSentinelService, HDSentinelService>();
 builder.Services.AddSingleton<DiskDiagnosticsCache>();
 builder.Services.AddScoped<StorageDetailService>();
+builder.Services.AddSingleton<PhotoDatabase>();
+builder.Services.AddSingleton<IPhotoRepository, PhotoRepository>();
+builder.Services.AddSingleton<IPhotoIndexService, PhotoIndexService>();
 
 builder.Services
     .AddOptions<PhotoOptions>()
@@ -121,6 +127,23 @@ builder.Services.AddCors(options =>
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+try
+{
+    var photoDatabase =
+        app.Services.GetRequiredService<PhotoDatabase>();
+
+    photoDatabase.Initialize();
+
+    app.Logger.LogInformation(
+        "Photo database initialized successfully.");
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(
+        ex,
+        "Failed to initialize photo database.");
+}
 
 app.UseSwagger();
 app.UseSwaggerUI();

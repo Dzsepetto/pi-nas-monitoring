@@ -3,7 +3,7 @@
 set -e
 
 APP_NAME="pi-admin-api"
-SOURCE_DIR="/mnt/hdd/publish"
+SOURCE_DIR="/home/bencedmin/deploy/api/publish"
 TARGET_ROOT="/admin/pi-admin-api"
 TARGET_DIR="$TARGET_ROOT/publish"
 SERVICE_SETUP_SCRIPT="$TARGET_ROOT/service-setup.sh"
