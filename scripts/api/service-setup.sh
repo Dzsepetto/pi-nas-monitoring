@@ -7,6 +7,7 @@ APP_DIR="/admin/pi-admin-api/publish"
 EXECUTABLE_PATH="$APP_DIR/pi-admin-api"
 SERVICE_USER="bencedmin"
 ASPNETCORE_ENVIRONMENT="Production"
+ASPNETCORE_URLS="http://0.0.0.0:5000"
 
 echo "===== Pi Admin API Service Setup ====="
 
@@ -24,6 +25,7 @@ Restart=always
 RestartSec=5
 User=$SERVICE_USER
 Environment=ASPNETCORE_ENVIRONMENT=$ASPNETCORE_ENVIRONMENT
+Environment=ASPNETCORE_URLS=$ASPNETCORE_URLS
 
 [Install]
 WantedBy=multi-user.target
@@ -52,5 +54,14 @@ for ((i=1; i<=10; i++)); do
         exit 1
     fi
 done
+
+echo "Checking API HTTP availability..."
+
+if ! curl --fail --silent --show-error --max-time 10 \
+    http://127.0.0.1:5000/swagger/index.html > /dev/null; then
+
+    echo "ERROR: API HTTP endpoint is unavailable."
+    exit 1
+fi
 
 echo "Systemd service installed and started successfully."

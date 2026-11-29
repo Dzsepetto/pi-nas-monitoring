@@ -18,19 +18,13 @@ namespace pi_admin_api.Repositories.Interfaces
 
         bool Delete(string id);
 
-        void UpdateThumbnail(
-            string id,
-            string? thumbnailPath);
+        void UpdateThumbnail( string id, string? thumbnailPath);
 
-        void UpdatePreview(
-            string id,
-            string? previewPath,
-            DateTime? lastAccessedAt);
+        void UpdatePreview( string id, string? previewPath, DateTime? lastAccessedAt);
 
-        void UpdatePreviewLastAccessed(
-            string id,
-            DateTime lastAccessedAt);
+        void UpdatePreviewLastAccessed(string id, DateTime lastAccessedAt);
 
         List<PhotoEntity> GetOldestPreviews(int limit);
+        List<PhotoEntity> GetThumbnailBatch(string? afterId, int batchSize);
     }
-}
+    }

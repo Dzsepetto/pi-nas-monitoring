@@ -16,58 +16,44 @@ namespace pi_admin_api.Services
         private readonly IHostApplicationLifetime _lifetime;
 
         private readonly string _rootPath;
-
         private readonly object _lock = new();
 
         private CancellationTokenSource? _cancellation;
-
         private PhotoIndexStatus _status = new();
 
-        private static readonly Dictionary<string, string>
-            SupportedExtensions = new(
-                StringComparer.OrdinalIgnoreCase)
-            {
-                [".jpg"] = "image/jpeg",
-                [".jpeg"] = "image/jpeg",
-                [".png"] = "image/png",
-                [".webp"] = "image/webp",
-                [".gif"] = "image/gif",
-                [".heic"] = "image/heic",
-                [".heif"] = "image/heif",
-                [".bmp"] = "image/bmp",
-                [".tiff"] = "image/tiff",
-                [".tif"] = "image/tiff"
-            };
+        private static readonly Dictionary<string, string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [".jpg"] = "image/jpeg",
+            [".jpeg"] = "image/jpeg",
+            [".png"] = "image/png",
+            [".webp"] = "image/webp",
+            [".gif"] = "image/gif",
+            [".heic"] = "image/heic",
+            [".heif"] = "image/heif",
+            [".bmp"] = "image/bmp",
+            [".tiff"] = "image/tiff",
+            [".tif"] = "image/tiff"
+        };
 
-        public PhotoIndexService(
-            IPhotoRepository repository,
-            IOptions<PhotoOptions> options,
-            ILogger<PhotoIndexService> logger,
-            IHostApplicationLifetime lifetime)
+        public PhotoIndexService(IPhotoRepository repository, IOptions<PhotoOptions> options, ILogger<PhotoIndexService> logger, IHostApplicationLifetime lifetime)
         {
             _repository = repository;
             _logger = logger;
             _lifetime = lifetime;
 
-            _rootPath = Path.GetFullPath(
-                options.Value.RootPath);
+            _rootPath = Path.GetFullPath(options.Value.RootPath);
         }
 
         public bool Start()
         {
             lock (_lock)
             {
-                if (_status.IsRunning ||
-                    _lifetime.ApplicationStopping
-                        .IsCancellationRequested)
+                if (_status.IsRunning || _lifetime.ApplicationStopping.IsCancellationRequested)
                 {
                     return false;
                 }
 
-                _cancellation =
-                    CancellationTokenSource
-                        .CreateLinkedTokenSource(
-                            _lifetime.ApplicationStopping);
+                _cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.ApplicationStopping);
 
                 _status = new PhotoIndexStatus
                 {
@@ -88,8 +74,7 @@ namespace pi_admin_api.Services
         {
             lock (_lock)
             {
-                if (!_status.IsRunning ||
-                    _cancellation == null)
+                if (!_status.IsRunning || _cancellation == null)
                 {
                     return false;
                 }
@@ -130,33 +115,24 @@ namespace pi_admin_api.Services
             {
                 if (!Directory.Exists(_rootPath))
                 {
-                    throw new DirectoryNotFoundException(
-                        $"Photo root not found: {_rootPath}");
+                    throw new DirectoryNotFoundException($"Photo root not found: {_rootPath}");
                 }
 
-                _logger.LogInformation(
-                    "Photo indexing started: {RootPath}",
-                    _rootPath);
+                _logger.LogInformation("Photo indexing started: {RootPath}", _rootPath);
 
-                var batch = new List<PhotoEntity>(
-                    BatchSize);
+                var batch = new List<PhotoEntity>(BatchSize);
 
                 long batchAdded = 0;
                 long batchUpdated = 0;
 
-                var enumerationOptions =
-                    new EnumerationOptions
-                    {
-                        RecurseSubdirectories = true,
-                        IgnoreInaccessible = false,
-                        AttributesToSkip =
-                            FileAttributes.ReparsePoint
-                    };
+                var enumerationOptions = new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    IgnoreInaccessible = false,
+                    AttributesToSkip = FileAttributes.ReparsePoint
+                };
 
-                var files = Directory.EnumerateFiles(
-                    _rootPath,
-                    "*",
-                    enumerationOptions);
+                var files = Directory.EnumerateFiles(_rootPath, "*", enumerationOptions);
 
                 foreach (var filePath in files)
                 {
@@ -167,19 +143,14 @@ namespace pi_admin_api.Services
                         _status.ScannedFiles++;
                     }
 
-                    var extension =
-                        Path.GetExtension(filePath);
+                    var extension = Path.GetExtension(filePath);
 
-                    if (!SupportedExtensions.TryGetValue(
-                        extension,
-                        out var contentType))
+                    if (!SupportedExtensions.TryGetValue(extension, out var contentType))
                     {
                         continue;
                     }
 
-                    var relativePath = Path.GetRelativePath(
-                        _rootPath,
-                        filePath);
+                    var relativePath = Path.GetRelativePath(_rootPath, filePath);
 
                     lock (_lock)
                     {
@@ -196,34 +167,24 @@ namespace pi_admin_api.Services
                         fileInfo = new FileInfo(filePath);
 
                         sizeBytes = fileInfo.Length;
-                        lastModified =
-                            fileInfo.LastWriteTimeUtc;
+                        lastModified = fileInfo.LastWriteTimeUtc;
                     }
-                    catch (Exception ex)
-                        when (ex is IOException ||
-                              ex is UnauthorizedAccessException)
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
                         lock (_lock)
                         {
                             _status.FailedPhotos++;
                         }
 
-                        _logger.LogWarning(
-                            ex,
-                            "Failed to read photo: {Path}",
-                            relativePath);
+                        _logger.LogWarning(ex, "Failed to read photo: {Path}", relativePath);
 
                         continue;
                     }
 
                     var id = GenerateId(relativePath);
+                    var existing = _repository.GetById(id);
 
-                    var existing =
-                        _repository.GetById(id);
-
-                    if (existing != null &&
-                        existing.LastModified == lastModified &&
-                        existing.SizeBytes == sizeBytes)
+                    if (existing != null && existing.LastModified == lastModified && existing.SizeBytes == sizeBytes)
                     {
                         lock (_lock)
                         {
@@ -266,10 +227,7 @@ namespace pi_admin_api.Services
 
                     if (batch.Count >= BatchSize)
                     {
-                        SaveBatch(
-                            batch,
-                            batchAdded,
-                            batchUpdated);
+                        SaveBatch(batch, batchAdded, batchUpdated);
 
                         batchAdded = 0;
                         batchUpdated = 0;
@@ -280,38 +238,28 @@ namespace pi_admin_api.Services
 
                 if (batch.Count > 0)
                 {
-                    SaveBatch(
-                        batch,
-                        batchAdded,
-                        batchUpdated);
+                    SaveBatch(batch, batchAdded, batchUpdated);
                 }
 
                 Finish("Completed");
 
-                _logger.LogInformation(
-                    "Photo indexing completed.");
+                _logger.LogInformation("Photo indexing completed.");
             }
             catch (OperationCanceledException)
             {
                 Finish("Cancelled");
 
-                _logger.LogInformation(
-                    "Photo indexing cancelled.");
+                _logger.LogInformation("Photo indexing cancelled.");
             }
             catch (Exception ex)
             {
                 Finish("Failed", ex.Message);
 
-                _logger.LogError(
-                    ex,
-                    "Photo indexing failed.");
+                _logger.LogError(ex, "Photo indexing failed.");
             }
         }
 
-        private void SaveBatch(
-            List<PhotoEntity> batch,
-            long added,
-            long updated)
+        private void SaveBatch(List<PhotoEntity> batch, long added, long updated)
         {
             _repository.UpsertMany(batch);
 
@@ -324,9 +272,7 @@ namespace pi_admin_api.Services
             batch.Clear();
         }
 
-        private void Finish(
-            string status,
-            string? error = null)
+        private void Finish(string status, string? error = null)
         {
             lock (_lock)
             {
@@ -341,19 +287,13 @@ namespace pi_admin_api.Services
             }
         }
 
-        private static string GenerateId(
-            string relativePath)
+        private static string GenerateId(string relativePath)
         {
-            var normalizedPath =
-                relativePath.Replace('\\', '/');
-
-            var bytes = Encoding.UTF8.GetBytes(
-                normalizedPath);
-
+            var normalizedPath = relativePath.Replace('\\', '/');
+            var bytes = Encoding.UTF8.GetBytes(normalizedPath);
             var hash = SHA256.HashData(bytes);
 
-            return Convert.ToHexString(hash)
-                .ToLowerInvariant();
+            return Convert.ToHexString(hash).ToLowerInvariant();
         }
     }
 }

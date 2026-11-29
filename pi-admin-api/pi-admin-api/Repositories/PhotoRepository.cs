@@ -71,28 +71,19 @@ namespace pi_admin_api.Repositories
                     when photos.last_modified != excluded.last_modified
                       or photos.size_bytes != excluded.size_bytes
                     then excluded.thumbnail_path
-                    else coalesce(
-                        excluded.thumbnail_path,
-                        photos.thumbnail_path
-                    )
+                    else coalesce(excluded.thumbnail_path, photos.thumbnail_path)
                 end,
                 preview_path = case
                     when photos.last_modified != excluded.last_modified
                       or photos.size_bytes != excluded.size_bytes
                     then excluded.preview_path
-                    else coalesce(
-                        excluded.preview_path,
-                        photos.preview_path
-                    )
+                    else coalesce(excluded.preview_path, photos.preview_path)
                 end,
                 preview_last_accessed_at = case
                     when photos.last_modified != excluded.last_modified
                       or photos.size_bytes != excluded.size_bytes
                     then excluded.preview_last_accessed_at
-                    else coalesce(
-                        excluded.preview_last_accessed_at,
-                        photos.preview_last_accessed_at
-                    )
+                    else coalesce(excluded.preview_last_accessed_at, photos.preview_last_accessed_at)
                 end;
             """;
 
@@ -104,7 +95,6 @@ namespace pi_admin_api.Repositories
         public PhotoEntity? GetById(string id)
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -119,15 +109,12 @@ namespace pi_admin_api.Repositories
 
             using var reader = command.ExecuteReader();
 
-            return reader.Read()
-                ? ReadPhoto(reader)
-                : null;
+            return reader.Read() ? ReadPhoto(reader) : null;
         }
 
         public PhotoEntity? GetByRelativePath(string relativePath)
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -138,20 +125,14 @@ namespace pi_admin_api.Repositories
                 where relative_path = $relativePath;
                 """;
 
-            command.Parameters.AddWithValue(
-                "$relativePath",
-                relativePath);
+            command.Parameters.AddWithValue("$relativePath", relativePath);
 
             using var reader = command.ExecuteReader();
 
-            return reader.Read()
-                ? ReadPhoto(reader)
-                : null;
+            return reader.Read() ? ReadPhoto(reader) : null;
         }
 
-        public List<PhotoEntity> GetPhotos(
-            int page,
-            int pageSize)
+        public List<PhotoEntity> GetPhotos(int page, int pageSize)
         {
             page = Math.Max(1, page);
             pageSize = Math.Clamp(pageSize, 1, 200);
@@ -161,7 +142,6 @@ namespace pi_admin_api.Repositories
             var photos = new List<PhotoEntity>();
 
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -174,13 +154,8 @@ namespace pi_admin_api.Repositories
                 offset $offset;
                 """;
 
-            command.Parameters.AddWithValue(
-                "$limit",
-                pageSize);
-
-            command.Parameters.AddWithValue(
-                "$offset",
-                offset);
+            command.Parameters.AddWithValue("$limit", pageSize);
+            command.Parameters.AddWithValue("$offset", offset);
 
             using var reader = command.ExecuteReader();
 
@@ -195,7 +170,6 @@ namespace pi_admin_api.Repositories
         public int GetCount()
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -205,8 +179,7 @@ namespace pi_admin_api.Repositories
                 from photos;
                 """;
 
-            return Convert.ToInt32(
-                command.ExecuteScalar());
+            return Convert.ToInt32(command.ExecuteScalar());
         }
 
         public void Upsert(PhotoEntity photo)
@@ -217,11 +190,9 @@ namespace pi_admin_api.Repositories
         public void UpsertMany(IEnumerable<PhotoEntity> photos)
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var transaction = connection.BeginTransaction();
-
             using var command = connection.CreateCommand();
 
             command.Transaction = transaction;
@@ -234,7 +205,6 @@ namespace pi_admin_api.Repositories
             foreach (var photo in photos)
             {
                 SetUpsertParameters(command, photo);
-
                 command.ExecuteNonQuery();
             }
 
@@ -244,7 +214,6 @@ namespace pi_admin_api.Repositories
         public bool Delete(string id)
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -259,12 +228,9 @@ namespace pi_admin_api.Repositories
             return command.ExecuteNonQuery() > 0;
         }
 
-        public void UpdateThumbnail(
-            string id,
-            string? thumbnailPath)
+        public void UpdateThumbnail(string id, string? thumbnailPath)
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -276,21 +242,14 @@ namespace pi_admin_api.Repositories
                 """;
 
             command.Parameters.AddWithValue("$id", id);
-
-            command.Parameters.AddWithValue(
-                "$thumbnailPath",
-                (object?)thumbnailPath ?? DBNull.Value);
+            command.Parameters.AddWithValue("$thumbnailPath", (object?)thumbnailPath ?? DBNull.Value);
 
             command.ExecuteNonQuery();
         }
 
-        public void UpdatePreview(
-            string id,
-            string? previewPath,
-            DateTime? lastAccessedAt)
+        public void UpdatePreview(string id, string? previewPath, DateTime? lastAccessedAt)
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -304,26 +263,15 @@ namespace pi_admin_api.Repositories
                 """;
 
             command.Parameters.AddWithValue("$id", id);
-
-            command.Parameters.AddWithValue(
-                "$previewPath",
-                (object?)previewPath ?? DBNull.Value);
-
-            command.Parameters.AddWithValue(
-                "$lastAccessedAt",
-                previewPath != null && lastAccessedAt.HasValue
-                    ? (object)FormatDate(lastAccessedAt.Value)
-                    : DBNull.Value);
+            command.Parameters.AddWithValue("$previewPath", (object?)previewPath ?? DBNull.Value);
+            command.Parameters.AddWithValue("$lastAccessedAt", previewPath != null && lastAccessedAt.HasValue ? (object)FormatDate(lastAccessedAt.Value) : DBNull.Value);
 
             command.ExecuteNonQuery();
         }
 
-        public void UpdatePreviewLastAccessed(
-            string id,
-            DateTime lastAccessedAt)
+        public void UpdatePreviewLastAccessed(string id, DateTime lastAccessedAt)
         {
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -336,10 +284,7 @@ namespace pi_admin_api.Repositories
                 """;
 
             command.Parameters.AddWithValue("$id", id);
-
-            command.Parameters.AddWithValue(
-                "$lastAccessedAt",
-                FormatDate(lastAccessedAt));
+            command.Parameters.AddWithValue("$lastAccessedAt", FormatDate(lastAccessedAt));
 
             command.ExecuteNonQuery();
         }
@@ -351,7 +296,6 @@ namespace pi_admin_api.Repositories
             var photos = new List<PhotoEntity>();
 
             using var connection = _database.CreateConnection();
-
             connection.Open();
 
             using var command = connection.CreateCommand();
@@ -364,9 +308,7 @@ namespace pi_admin_api.Repositories
                 limit $limit;
                 """;
 
-            command.Parameters.AddWithValue(
-                "$limit",
-                limit);
+            command.Parameters.AddWithValue("$limit", limit);
 
             using var reader = command.ExecuteReader();
 
@@ -378,8 +320,7 @@ namespace pi_admin_api.Repositories
             return photos;
         }
 
-        private static void CreateUpsertParameters(
-            SqliteCommand command)
+        private static void CreateUpsertParameters(SqliteCommand command)
         {
             command.Parameters.Add("$id", SqliteType.Text);
             command.Parameters.Add("$fileName", SqliteType.Text);
@@ -393,115 +334,86 @@ namespace pi_admin_api.Repositories
             command.Parameters.Add("$indexedAt", SqliteType.Text);
             command.Parameters.Add("$thumbnailPath", SqliteType.Text);
             command.Parameters.Add("$previewPath", SqliteType.Text);
-
-            command.Parameters.Add(
-                "$previewLastAccessedAt",
-                SqliteType.Text);
+            command.Parameters.Add("$previewLastAccessedAt", SqliteType.Text);
         }
 
-        private static void SetUpsertParameters(
-            SqliteCommand command,
-            PhotoEntity photo)
+        private static void SetUpsertParameters(SqliteCommand command, PhotoEntity photo)
         {
             command.Parameters["$id"].Value = photo.Id;
-
-            command.Parameters["$fileName"].Value =
-                photo.FileName;
-
-            command.Parameters["$relativePath"].Value =
-                photo.RelativePath;
-
-            command.Parameters["$contentType"].Value =
-                photo.ContentType;
-
-            command.Parameters["$sizeBytes"].Value =
-                photo.SizeBytes;
-
-            command.Parameters["$width"].Value =
-                (object?)photo.Width ?? DBNull.Value;
-
-            command.Parameters["$height"].Value =
-                (object?)photo.Height ?? DBNull.Value;
-
-            command.Parameters["$takenAt"].Value =
-                FormatDate(photo.TakenAt);
-
-            command.Parameters["$lastModified"].Value =
-                FormatDate(photo.LastModified);
-
-            command.Parameters["$indexedAt"].Value =
-                FormatDate(photo.IndexedAt);
-
-            command.Parameters["$thumbnailPath"].Value =
-                (object?)photo.ThumbnailPath ?? DBNull.Value;
-
-            command.Parameters["$previewPath"].Value =
-                (object?)photo.PreviewPath ?? DBNull.Value;
-
-            command.Parameters["$previewLastAccessedAt"].Value =
-                photo.PreviewPath != null &&
-                photo.PreviewLastAccessedAt.HasValue
-                    ? (object)FormatDate(
-                        photo.PreviewLastAccessedAt.Value)
-                    : DBNull.Value;
+            command.Parameters["$fileName"].Value = photo.FileName;
+            command.Parameters["$relativePath"].Value = photo.RelativePath;
+            command.Parameters["$contentType"].Value = photo.ContentType;
+            command.Parameters["$sizeBytes"].Value = photo.SizeBytes;
+            command.Parameters["$width"].Value = (object?)photo.Width ?? DBNull.Value;
+            command.Parameters["$height"].Value = (object?)photo.Height ?? DBNull.Value;
+            command.Parameters["$takenAt"].Value = FormatDate(photo.TakenAt);
+            command.Parameters["$lastModified"].Value = FormatDate(photo.LastModified);
+            command.Parameters["$indexedAt"].Value = FormatDate(photo.IndexedAt);
+            command.Parameters["$thumbnailPath"].Value = (object?)photo.ThumbnailPath ?? DBNull.Value;
+            command.Parameters["$previewPath"].Value = (object?)photo.PreviewPath ?? DBNull.Value;
+            command.Parameters["$previewLastAccessedAt"].Value = photo.PreviewPath != null && photo.PreviewLastAccessedAt.HasValue ? (object)FormatDate(photo.PreviewLastAccessedAt.Value) : DBNull.Value;
         }
 
-        private static PhotoEntity ReadPhoto(
-            SqliteDataReader reader)
+        private static PhotoEntity ReadPhoto(SqliteDataReader reader)
         {
             return new PhotoEntity
             {
                 Id = reader.GetString(0),
-
                 FileName = reader.GetString(1),
-
                 RelativePath = reader.GetString(2),
-
                 ContentType = reader.GetString(3),
-
                 SizeBytes = reader.GetInt64(4),
-
-                Width = reader.IsDBNull(5)
-                    ? null
-                    : reader.GetInt32(5),
-
-                Height = reader.IsDBNull(6)
-                    ? null
-                    : reader.GetInt32(6),
-
+                Width = reader.IsDBNull(5) ? null : reader.GetInt32(5),
+                Height = reader.IsDBNull(6) ? null : reader.GetInt32(6),
                 TakenAt = ParseDate(reader.GetString(7)),
-
                 LastModified = ParseDate(reader.GetString(8)),
-
                 IndexedAt = ParseDate(reader.GetString(9)),
-
-                ThumbnailPath = reader.IsDBNull(10)
-                    ? null
-                    : reader.GetString(10),
-
-                PreviewPath = reader.IsDBNull(11)
-                    ? null
-                    : reader.GetString(11),
-
-                PreviewLastAccessedAt = reader.IsDBNull(12)
-                    ? null
-                    : ParseDate(reader.GetString(12))
+                ThumbnailPath = reader.IsDBNull(10) ? null : reader.GetString(10),
+                PreviewPath = reader.IsDBNull(11) ? null : reader.GetString(11),
+                PreviewLastAccessedAt = reader.IsDBNull(12) ? null : ParseDate(reader.GetString(12))
             };
+        }
+
+        public List<PhotoEntity> GetThumbnailBatch(string? afterId, int batchSize)
+        {
+            batchSize = Math.Clamp(batchSize, 1, 1000);
+
+            using var connection = _database.CreateConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+
+            command.CommandText = $"""
+                select {SelectColumns}
+                from photos
+                where id > $afterId
+                order by id asc
+                limit $batchSize
+                """;
+
+            command.Parameters.AddWithValue("$afterId", afterId ?? string.Empty);
+            command.Parameters.AddWithValue("$batchSize", batchSize);
+
+            using var reader = command.ExecuteReader();
+
+            var photos = new List<PhotoEntity>();
+
+            while (reader.Read())
+            {
+                photos.Add(ReadPhoto(reader));
+            }
+
+            return photos;
         }
 
         private static string FormatDate(DateTime date)
         {
-            return date.ToUniversalTime().ToString(
-                "O",
-                CultureInfo.InvariantCulture);
+            return date.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
         }
 
         private static DateTime ParseDate(string value)
         {
-            return DateTime.Parse(
-                value,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind);
+            return DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
         }
     }
 }

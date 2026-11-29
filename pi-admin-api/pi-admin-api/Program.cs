@@ -91,6 +91,9 @@ builder.Services.AddScoped<StorageDetailService>();
 builder.Services.AddSingleton<PhotoDatabase>();
 builder.Services.AddSingleton<IPhotoRepository, PhotoRepository>();
 builder.Services.AddSingleton<IPhotoIndexService, PhotoIndexService>();
+builder.Services.AddSingleton<IPhotoThumbnailService, PhotoThumbnailService>();
+builder.Services.AddSingleton<IPhotoThumbnailGenerationService, PhotoThumbnailGenerationService>();
+builder.Services.AddSingleton<IPhotoPreviewService, PhotoPreviewService>();
 
 builder.Services
     .AddOptions<PhotoOptions>()

@@ -1,79 +1,124 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using pi_admin_api.Services.Interfaces;
-using pi_admin_api.Models.Photos;
 
-namespace PiAdminApi.Controllers;
-
-[ApiController]
-[Authorize]
-[Route("api/photos")]
-public class PhotosController : ControllerBase
+namespace pi_admin_api.Controllers
 {
-    private readonly IPhotoService _photoService;
-
-    public PhotosController(IPhotoService photoService)
+    [ApiController]
+    [Authorize]
+    [Route("api/photos")]
+    public class PhotosController : ControllerBase
     {
-        _photoService = photoService;
-    }
+        private readonly IPhotoService _photoService;
+        private readonly IPhotoPreviewService _previewService;
 
-    [HttpGet]
-    public ActionResult<PhotoPageDto> GetPhotos(
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 100)
-    {
-        return Ok(_photoService.GetPhotos(page, pageSize));
-    }
+        private readonly IPhotoThumbnailService _thumbnailService;
 
-    [HttpGet("{id}")]
-    public ActionResult<PhotoDto> GetPhoto(string id)
-    {
-        var photo = _photoService.GetPhoto(id);
+        public PhotosController(IPhotoService photoService, IPhotoThumbnailService thumbnailService, IPhotoPreviewService previewService)
+        {
+            _photoService = photoService;
+            _thumbnailService = thumbnailService;
+            _previewService = previewService;
+        }
 
-        if (photo is null)
-            return NotFound();
+        [HttpGet]
+        public IActionResult GetPhotos(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 100)
+        {
+            return Ok(_photoService.GetPhotos(page, pageSize));
+        }
 
-        return Ok(photo);
-    }
+        [HttpGet("{id}")]
+        public IActionResult GetPhoto(string id)
+        {
+            var photo = _photoService.GetPhoto(id);
 
-    [HttpGet("{id}/original")]
-    public IActionResult GetOriginal(string id)
-    {
-        var photo = _photoService.GetPhoto(id);
+            if (photo == null)
+            {
+                return NotFound();
+            }
 
-        if (photo is null)
-            return NotFound();
+            return Ok(photo);
+        }
 
-        var stream = _photoService.OpenPhoto(id);
+        [HttpGet("{id}/thumbnail")]
+        public async Task<IActionResult> GetThumbnail(
+            string id,
+            CancellationToken cancellationToken)
+        {
+            var path = await _thumbnailService.GetThumbnailAsync(id, cancellationToken);
 
-        if (stream is null)
-            return NotFound();
+            if (path == null)
+            {
+                return NotFound();
+            }
 
-        return File(
-            stream,
-            photo.ContentType,
-            enableRangeProcessing: true
-        );
-    }
+            Response.Headers.CacheControl =
+                "private, no-cache";
 
-    [HttpGet("{id}/download")]
-    public IActionResult DownloadPhoto(string id)
-    {
-        var photo = _photoService.GetPhoto(id);
+            return PhysicalFile(
+                path,
+                "image/jpeg");
+        }
 
-        if (photo is null)
-            return NotFound();
+        [HttpGet("{id}/original")]
+        public IActionResult GetOriginal(string id)
+        {
+            var photo = _photoService.GetPhoto(id);
 
-        var stream = _photoService.OpenPhoto(id);
+            if (photo == null)
+            {
+                return NotFound();
+            }
 
-        if (stream is null)
-            return NotFound();
+            var stream = _photoService.OpenPhoto(id);
 
-        return File(
-            stream,
-            photo.ContentType,
-            photo.FileName,
-            enableRangeProcessing: true
-        );
+            if (stream == null)
+            {
+                return NotFound();
+            }
+
+            return File(
+                stream,
+                photo.ContentType,
+                enableRangeProcessing: true);
+        }
+        [HttpGet("{id}/preview")]
+        public async Task<IActionResult> GetPreview(string id, CancellationToken cancellationToken)
+        {
+            var previewPath = await _previewService.GetPreviewAsync(id, cancellationToken);
+
+            if (previewPath == null)
+            {
+                return NotFound();
+            }
+
+            return PhysicalFile(previewPath, "image/jpeg", enableRangeProcessing: true);
+        }
+
+        [HttpGet("{id}/download")]
+        public IActionResult DownloadPhoto(string id)
+        {
+            var photo = _photoService.GetPhoto(id);
+
+            if (photo == null)
+            {
+                return NotFound();
+            }
+
+            var stream = _photoService.OpenPhoto(id);
+
+            if (stream == null)
+            {
+                return NotFound();
+            }
+
+            return File(
+                stream,
+                photo.ContentType,
+                photo.FileName,
+                enableRangeProcessing: true);
+        }
     }
 }

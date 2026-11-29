@@ -80,22 +80,32 @@ function Invoke-DeployCommand {
 
     Write-DeployLog "Executing $Command"
 
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $previousPreference = $ErrorActionPreference
 
     try {
         $ErrorActionPreference = "Continue"
 
-        & $Command @Arguments 2>&1 | ForEach-Object {
-            $line = $_.ToString()
-            Write-Host $line
-            Add-Content -LiteralPath $script:LogFile -Value $line -Encoding UTF8
+        if ($Command -eq "scp" -or $Arguments -contains "-tt") {
+            & $Command @Arguments
+            $exitCode = $LASTEXITCODE
         }
+        else {
+            & $Command @Arguments 2>&1 | ForEach-Object {
+                $line = $_.ToString()
+                Write-Host $line
+                Add-Content -LiteralPath $script:LogFile -Value $line -Encoding UTF8
+            }
 
-        $exitCode = $LASTEXITCODE
+            $exitCode = $LASTEXITCODE
+        }
     }
     finally {
         $ErrorActionPreference = $previousPreference
+        $stopwatch.Stop()
     }
+
+    Write-DeployLog "$Command finished in $($stopwatch.Elapsed.ToString('hh\:mm\:ss')) with exit code $exitCode"
 
     if ($exitCode -ne 0) {
         throw "$Command failed with exit code $exitCode"
