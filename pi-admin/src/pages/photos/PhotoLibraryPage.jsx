@@ -1,321 +1,282 @@
-import {
-  useState,
-  useMemo,
-  useCallback,
-  useEffect,
-  useRef
-} from 'react'
-
-import {
-  Upload,
-  Download,
-  ImageOff
-} from 'lucide-react'
-
-import PhotoViewer from '../../components/photos/PhotoViewer'
-import PhotoUpload from '../../components/photos/PhotoUPload'
-import { downloadPhotos } from '../../utils/photoDownload'
-
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { Upload, Download, ImageOff, LoaderCircle, ZoomIn, ZoomOut } from 'lucide-react'
+import { getPhotos } from '../../api/photoApi'
+import PhotoThumbnail from '../../components/photos/PhotoThumbnail'
+import usePhotoGridZoom from '../../hooks/usePhotoGridZoom'
 import './style/photoLibraryPage.css'
 
-const mockPhotos = Array.from({ length: 5 }, (_, index) => ({
-  id: index + 1,
-  fileName: `photo${index + 1}.jpg`,
-  takenAt: new Date(
-    2026,
-    index < 3 ? 10 : 9,
-    20 - index
-  ).toISOString(),
-  thumbnailUrl: `/test-photos/photo${index + 1}.jpg`,
-  originalUrl: `/test-photos/photo${index + 1}.jpg`
-}))
+const PAGE_SIZE = 100
 
 function PhotoLibraryPage() {
-  const [photos, setPhotos] = useState(mockPhotos)
-  const [selectionMode, setSelectionMode] = useState(false)
-  const [selectedPhotos, setSelectedPhotos] = useState([])
-  const [viewerIndex, setViewerIndex] = useState(null)
-  const [showUpload, setShowUpload] = useState(false)
-  const [downloading, setDownloading] = useState(false)
-  const [error, setError] = useState(null)
+    const { containerRef, columns, setColumns } = usePhotoGridZoom()
+    
+    const [photos, setPhotos] = useState([])
+    const [totalCount, setTotalCount] = useState(0)
+    const [hasMore, setHasMore] = useState(true)
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState(null)
 
-  const localPhotoUrls = useRef(new Set())
+    const [selectionMode, setSelectionMode] = useState(false)
+    const [selectedPhotos, setSelectedPhotos] = useState([])
 
-  useEffect(() => {
-    return () => {
-      localPhotoUrls.current.forEach((url) => {
-        URL.revokeObjectURL(url)
-      })
+    const nextPageRef = useRef(1)
+    const loadingRef = useRef(false)
+    const hasMoreRef = useRef(true)
+    const requestRef = useRef(null)
+    const sentinelRef = useRef(null)
 
-      localPhotoUrls.current.clear()
-    }
-  }, [])
-
-  const sortedPhotos = useMemo(() => {
-    return [...photos].sort(
-      (a, b) => new Date(b.takenAt) - new Date(a.takenAt)
-    )
-  }, [photos])
-
-  const groupedPhotos = useMemo(() => {
-    const groups = {}
-
-    sortedPhotos.forEach((photo) => {
-      const date = new Date(photo.takenAt)
-
-      const key = `${date.getFullYear()}-${date.getMonth()}`
-
-      if (!groups[key]) {
-        groups[key] = {
-          title: date.toLocaleDateString('en-US', {
-            year: 'numeric',
-            month: 'long'
-          }),
-          photos: []
+    
+    const loadPhotos = useCallback(async () => {
+        if (loadingRef.current || !hasMoreRef.current) {
+            return
         }
-      }
 
-      groups[key].photos.push(photo)
-    })
+        const controller = new AbortController()
+        requestRef.current = controller
+        loadingRef.current = true
 
-    return Object.values(groups)
-  }, [sortedPhotos])
+        setLoading(true)
+        setError(null)
 
-  function toggleSelectionMode() {
-    setSelectionMode((current) => !current)
-    setSelectedPhotos([])
-    setError(null)
-  }
+        try {
+            const data = await getPhotos(nextPageRef.current, PAGE_SIZE, controller.signal)
+            
+            if (!data || !Array.isArray(data.photos)) {
+                throw new Error('Invalid photo API response.')
+            }
+            if (controller.signal.aborted) {
+                return
+            }
 
-  function handlePhotoClick(photo) {
-    if (selectionMode) {
-      setSelectedPhotos((current) =>
-        current.includes(photo.id)
-          ? current.filter((id) => id !== photo.id)
-          : [...current, photo.id]
-      )
+            setPhotos(previous => {
+                const existingIds = new Set(previous.map(photo => photo.id))
+                const newPhotos = data.photos.filter(photo => !existingIds.has(photo.id))
 
-      return
+                return [...previous, ...newPhotos]
+            })
+
+            setTotalCount(data.totalCount)
+            setHasMore(data.hasMore)
+
+            hasMoreRef.current = data.hasMore
+            nextPageRef.current++
+        } catch (err) {
+            if (!controller.signal.aborted) {
+                console.error('Failed to load photos:', err)
+                setError('Failed to load photos.')
+            }
+        } finally {
+            if (requestRef.current === controller) {
+                loadingRef.current = false
+                requestRef.current = null
+                setLoading(false)
+            }
+        }
+    }, [])
+
+    useEffect(() => {
+        loadPhotos()
+
+        return () => {
+            const controller = requestRef.current
+
+            requestRef.current = null
+            loadingRef.current = false
+
+            controller?.abort()
+        }
+    }, [loadPhotos])
+
+    useEffect(() => {
+        const sentinel = sentinelRef.current
+
+        if (!sentinel || !hasMore || loading || error) {
+            return
+        }
+
+        const observer = new IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting) {
+                loadPhotos()
+            }
+        }, {
+            root: null,
+            rootMargin: '600px',
+            threshold: 0
+        })
+
+        observer.observe(sentinel)
+
+        return () => observer.disconnect()
+    }, [hasMore, loading, error, loadPhotos])
+
+    const groupedPhotos = useMemo(() => {
+        const groups = new Map()
+
+        photos.forEach(photo => {
+            const date = new Date(photo.takenAt)
+            const validDate = !Number.isNaN(date.getTime())
+
+            const key = validDate ? `${date.getFullYear()}-${date.getMonth()}` : 'unknown'
+
+            const label = validDate ? date.toLocaleDateString('en-US', {
+                month: 'long',
+                year: 'numeric'
+            }) : 'Unknown date'
+
+            if (!groups.has(key)) {
+                groups.set(key, {
+                    key,
+                    label,
+                    photos: []
+                })
+            }
+
+            groups.get(key).photos.push(photo)
+        })
+
+        return Array.from(groups.values())
+    }, [photos])
+
+    const selectedIds = useMemo(() => new Set(selectedPhotos), [selectedPhotos])
+
+    const toggleSelectionMode = () => {
+        setSelectionMode(previous => !previous)
+        setSelectedPhotos([])
     }
 
-    const index = sortedPhotos.findIndex(
-      (item) => item.id === photo.id
-    )
+    const handlePhotoClick = (photo) => {
+        if (selectionMode) {
+            setSelectedPhotos(previous => previous.includes(photo.id)
+                ? previous.filter(id => id !== photo.id)
+                : [...previous, photo.id]
+            )
 
-    if (index !== -1) {
-      setViewerIndex(index)
-    }
-  }
+            return
+        }
 
-  function selectAll() {
-    setSelectedPhotos(
-      sortedPhotos.map((photo) => photo.id)
-    )
-  }
-
-  async function handleDownload() {
-    if (!selectedPhotos.length || downloading) {
-      return
+        console.log('Selected photo:', photo)
     }
 
-    try {
-      setDownloading(true)
-      setError(null)
-
-      const selected = sortedPhotos.filter((photo) =>
-        selectedPhotos.includes(photo.id)
-      )
-
-      await downloadPhotos(selected)
-
-      setSelectionMode(false)
-      setSelectedPhotos([])
-    } catch (err) {
-      setError(err.message || 'Download failed.')
-    } finally {
-      setDownloading(false)
+    const selectAll = () => {
+        setSelectedPhotos(photos.map(photo => photo.id))
     }
-  }
 
-  async function handleUpload(files) {
-    const uploadedPhotos = files.map((file) => {
-      const url = URL.createObjectURL(file)
+    return (
+       <div ref={containerRef} className="photo-library" style={{ '--photo-columns': columns }}>
+            <div className="photo-library-toolbar">
+                <div className="photo-library-heading">
+                    <h1>Library</h1>
+                    <p>{totalCount.toLocaleString('en-US')} photos</p>
+                </div>
 
-      localPhotoUrls.current.add(url)
-
-      return {
-        id: crypto.randomUUID(),
-        fileName: file.name,
-        takenAt: new Date(
-          file.lastModified || Date.now()
-        ).toISOString(),
-        thumbnailUrl: url,
-        originalUrl: url
-      }
-    })
-
-    setPhotos((current) => [
-      ...uploadedPhotos,
-      ...current
-    ])
-  }
-
-  const closeViewer = useCallback(() => {
-    setViewerIndex(null)
-  }, [])
-
-  return (
-    <div className="photo-library">
-      <div className="photo-library-toolbar">
-        <div>
-          <h1>Library</h1>
-
-          <p>
-            {selectionMode
-              ? `${selectedPhotos.length} selected`
-              : `${photos.length} photos`}
-          </p>
-        </div>
-
-        <div className="photo-library-actions">
-          {selectionMode ? (
-            <>
-              <button
-                type="button"
-                onClick={selectAll}
-                disabled={downloading}
-              >
-                Select all
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleSelectionMode}
-                disabled={downloading}
-              >
-                Cancel
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={toggleSelectionMode}
-                disabled={!photos.length}
-              >
-                Select
-              </button>
-
-              <button
-                type="button"
-                className="photo-upload-button"
-                onClick={() => setShowUpload(true)}
-              >
-                <Upload size={19} />
-                <span>Upload</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {error && (
-        <div className="photo-library-error">
-          {error}
-        </div>
-      )}
-
-      {photos.length === 0 && (
-        <div className="photo-library-empty">
-          <ImageOff size={48} />
-          <h2>No photos found</h2>
-          <p>Your photo library is empty.</p>
-        </div>
-      )}
-
-      {groupedPhotos.map((group) => (
-        <section
-          className="photo-group"
-          key={group.title}
-        >
-          <h2>{group.title}</h2>
-
-          <div className="photo-grid">
-            {group.photos.map((photo) => {
-              const isSelected = selectedPhotos.includes(
-                photo.id
-              )
-
-              return (
+                <div className="photo-library-actions">
+                  <div className="photo-zoom-controls">
                 <button
-                  type="button"
-                  key={photo.id}
-                  className={`photo-thumbnail ${
-                    isSelected ? 'selected' : ''
-                  }`}
-                  onClick={() => handlePhotoClick(photo)}
-                  disabled={downloading}
-                  aria-label={photo.fileName}
-                  aria-pressed={
-                    selectionMode ? isSelected : undefined
-                  }
+                    type="button"
+                    onClick={() => setColumns(previous => Math.min(8, previous + 1))}
+                    disabled={columns === 8}
+                    aria-label="Zoom out"
                 >
-                  <img
-                    src={photo.thumbnailUrl}
-                    alt={photo.fileName}
-                    loading="lazy"
-                    decoding="async"
-                    draggable={false}
-                  />
-
-                  {selectionMode && (
-                    <span className="photo-selection-indicator">
-                      {isSelected ? '✓' : ''}
-                    </span>
-                  )}
+                    <ZoomOut size={19} />
                 </button>
-              )
-            })}
-          </div>
-        </section>
-      ))}
 
-      {selectionMode && (
-        <div className="photo-selection-toolbar">
-          <span>
-            {selectedPhotos.length} photos selected
-          </span>
+                <button
+                    type="button"
+                    onClick={() => setColumns(previous => Math.max(2, previous - 1))}
+                    disabled={columns === 2}
+                    aria-label="Zoom in"
+                >
+                    <ZoomIn size={19} />
+                </button>
+            </div>
+                    {selectionMode ? (
+                        <>
+                            <button type="button" onClick={selectAll}>
+                                Select loaded
+                            </button>
 
-          <button
-            type="button"
-            onClick={handleDownload}
-            disabled={!selectedPhotos.length || downloading}
-          >
-            <Download size={20} />
+                            <button type="button" onClick={toggleSelectionMode}>
+                                Cancel
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <button type="button" onClick={toggleSelectionMode}>
+                                Select
+                            </button>
 
-            {downloading
-              ? 'Preparing download...'
-              : `Download (${selectedPhotos.length})`}
-          </button>
+                            <button type="button" className="photo-upload-button" disabled>
+                                <Upload size={18} />
+                                <span>Upload</span>
+                            </button>
+                        </>
+                    )}
+                </div>
+            </div>
+
+            {groupedPhotos.map(group => (
+                <section className="photo-group" key={group.key}>
+                    <h2>{group.label}</h2>
+
+                    <div className="photo-grid">
+                        {group.photos.map(photo => (
+                            <PhotoThumbnail
+                                key={photo.id}
+                                photo={photo}
+                                selected={selectedIds.has(photo.id)}
+                                selectionMode={selectionMode}
+                                onClick={() => handlePhotoClick(photo)}
+                            />
+                        ))}
+                    </div>
+                </section>
+            ))}
+
+            {!loading && !error && photos.length === 0 && (
+                <div className="photo-library-empty">
+                    <ImageOff size={40} />
+                    <h2>No photos</h2>
+                    <p>Your photo library is empty.</p>
+                </div>
+            )}
+
+            {error && (
+                <div className="photo-library-error">
+                    <p>{error}</p>
+
+                    <button type="button" onClick={loadPhotos}>
+                        Try again
+                    </button>
+                </div>
+            )}
+
+            {loading && (
+                <div className="photo-library-loading">
+                    <LoaderCircle size={24} className="photo-loading-spinner" />
+                    <span>Loading photos...</span>
+                </div>
+            )}
+
+            {hasMore && <div ref={sentinelRef} className="photo-load-sentinel" />}
+
+            {photos.length > 0 && (
+                <div className="photo-library-progress">
+                    {photos.length.toLocaleString('en-US')} / {totalCount.toLocaleString('en-US')} photos loaded
+                </div>
+            )}
+
+            {selectionMode && (
+                <div className="photo-selection-toolbar">
+                    <span>{selectedPhotos.length} selected</span>
+
+                    <button type="button" disabled>
+                        <Download size={18} />
+                        Download
+                    </button>
+                </div>
+            )}
         </div>
-      )}
-
-      {viewerIndex !== null && (
-        <PhotoViewer
-          photos={sortedPhotos}
-          initialIndex={viewerIndex}
-          onClose={closeViewer}
-        />
-      )}
-
-      {showUpload && (
-        <PhotoUpload
-          onClose={() => setShowUpload(false)}
-          onUpload={handleUpload}
-        />
-      )}
-    </div>
-  )
+    )
 }
 
 export default PhotoLibraryPage

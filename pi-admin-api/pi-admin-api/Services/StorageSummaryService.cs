@@ -65,7 +65,7 @@ public sealed class StorageSummaryService
     }
 
     private sealed record BlockDevice(string Path, string? Uuid, string? Label,
-        string? Model, string? Type, string? DiskPath, string? MountPoint, long? Bytes);
+        string? Model, string? Type, string? DiskPath, string? MountPoint, long? Bytes, string? FileSystem, string? PartitionType);
 
     private async Task<List<StorageSummaryDto>> CollectAsync(CancellationToken ct)
     {
@@ -78,7 +78,7 @@ public sealed class StorageSummaryService
         };
 
         foreach (var arg in new[] { "-b", "-J", "--tree", "-o",
-            "NAME,PATH,UUID,LABEL,MODEL,SIZE,TYPE,MOUNTPOINT,PKNAME" })
+            "NAME,PATH,UUID,LABEL,MODEL,SIZE,TYPE,MOUNTPOINT,PKNAME,FSTYPE,PARTTYPE" })
             startInfo.ArgumentList.Add(arg);
 
         var output = await RunProcessAsync(startInfo, TimeSpan.FromSeconds(5), ct);
@@ -96,7 +96,7 @@ public sealed class StorageSummaryService
             .GroupBy(d => d.Uuid!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
-        foreach (var device in devices.Values.OrderBy(d => d.Path, StringComparer.Ordinal))
+        foreach (var device in devices.Values.Where(IsDataStorage).OrderBy(d => d.Path, StringComparer.Ordinal))
         {
             // Preserve filesystem UUIDs; use a URL-safe device ID when absent or duplicated.
             var id = !string.IsNullOrWhiteSpace(device.Uuid) && uuidCounts[device.Uuid] == 1
@@ -179,7 +179,7 @@ public sealed class StorageSummaryService
             var diskPath = type is "disk" or "part" ? parentDiskPath : path;
             result.TryAdd(path, new BlockDevice(path, GetText(element, "uuid"),
                 GetText(element, "label"), GetText(element, "model"), type,
-                diskPath, GetText(element, "mountpoint"), bytes));
+                diskPath, GetText(element, "mountpoint"), bytes, GetText(element, "fstype"), GetText(element, "parttype")));
         }
 
         if (element.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array)
@@ -315,6 +315,22 @@ public sealed class StorageSummaryService
             TryKill(process);
             throw;
         }
+    }
+    private static bool IsDataStorage(BlockDevice device)
+    {
+        if (device.Type is not ("disk" or "part"))
+            return false;
+
+        if (device.MountPoint is "/boot" or "/boot/firmware")
+            return false;
+
+        if (device.PartitionType?.ToLowerInvariant() is "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" or "21686148-6449-6e6f-744e-656564454649" or "0xef")
+            return false;
+
+        if (device.Label?.Equals("bootfs", StringComparison.OrdinalIgnoreCase) == true && device.FileSystem?.Equals("vfat", StringComparison.OrdinalIgnoreCase) == true)
+            return false;
+
+        return device.FileSystem?.ToLowerInvariant() is "ntfs" or "ext4" or "ext3" or "ext2" or "exfat" or "vfat" or "btrfs" or "xfs" or "f2fs";
     }
 
     private static void TryKill(Process process)

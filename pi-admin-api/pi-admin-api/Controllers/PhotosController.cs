@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using pi_admin_api.Models;
+using pi_admin_api.Models.Photos;
 using pi_admin_api.Services.Interfaces;
 
 namespace pi_admin_api.Controllers
@@ -10,9 +12,8 @@ namespace pi_admin_api.Controllers
     public class PhotosController : ControllerBase
     {
         private readonly IPhotoService _photoService;
-        private readonly IPhotoPreviewService _previewService;
-
         private readonly IPhotoThumbnailService _thumbnailService;
+        private readonly IPhotoPreviewService _previewService;
 
         public PhotosController(IPhotoService photoService, IPhotoThumbnailService thumbnailService, IPhotoPreviewService previewService)
         {
@@ -22,44 +23,35 @@ namespace pi_admin_api.Controllers
         }
 
         [HttpGet]
-        public IActionResult GetPhotos(
-            [FromQuery] int page = 1,
-            [FromQuery] int pageSize = 100)
+        public ActionResult<ApiResponse<PhotoPageDto>> GetPhotos([FromQuery] int page = 1, [FromQuery] int pageSize = 100)
         {
-            return Ok(_photoService.GetPhotos(page, pageSize));
+            var result = _photoService.GetPhotos(page, pageSize);
+
+            return Ok(ApiResponse<PhotoPageDto>.Ok(result));
         }
 
         [HttpGet("{id}")]
-        public IActionResult GetPhoto(string id)
+        public ActionResult<ApiResponse<PhotoDto>> GetPhoto(string id)
         {
-            var photo = _photoService.GetPhoto(id);
+            var result = _photoService.GetPhoto(id);
 
-            if (photo == null)
-            {
+            if (result is null)
                 return NotFound();
-            }
 
-            return Ok(photo);
+            return Ok(ApiResponse<PhotoDto>.Ok(result));
         }
 
         [HttpGet("{id}/thumbnail")]
-        public async Task<IActionResult> GetThumbnail(
-            string id,
-            CancellationToken cancellationToken)
+        public async Task<IActionResult> GetThumbnail(string id, CancellationToken cancellationToken)
         {
             var path = await _thumbnailService.GetThumbnailAsync(id, cancellationToken);
 
-            if (path == null)
-            {
+            if (path is null)
                 return NotFound();
-            }
 
-            Response.Headers.CacheControl =
-                "private, no-cache";
+            Response.Headers.CacheControl = "private, no-cache";
 
-            return PhysicalFile(
-                path,
-                "image/jpeg");
+            return PhysicalFile(path, "image/jpeg");
         }
 
         [HttpGet("{id}/original")]
@@ -67,32 +59,24 @@ namespace pi_admin_api.Controllers
         {
             var photo = _photoService.GetPhoto(id);
 
-            if (photo == null)
-            {
+            if (photo is null)
                 return NotFound();
-            }
 
             var stream = _photoService.OpenPhoto(id);
 
-            if (stream == null)
-            {
+            if (stream is null)
                 return NotFound();
-            }
 
-            return File(
-                stream,
-                photo.ContentType,
-                enableRangeProcessing: true);
+            return File(stream, photo.ContentType, enableRangeProcessing: true);
         }
+
         [HttpGet("{id}/preview")]
         public async Task<IActionResult> GetPreview(string id, CancellationToken cancellationToken)
         {
             var previewPath = await _previewService.GetPreviewAsync(id, cancellationToken);
 
-            if (previewPath == null)
-            {
+            if (previewPath is null)
                 return NotFound();
-            }
 
             return PhysicalFile(previewPath, "image/jpeg", enableRangeProcessing: true);
         }
@@ -102,23 +86,15 @@ namespace pi_admin_api.Controllers
         {
             var photo = _photoService.GetPhoto(id);
 
-            if (photo == null)
-            {
+            if (photo is null)
                 return NotFound();
-            }
 
             var stream = _photoService.OpenPhoto(id);
 
-            if (stream == null)
-            {
+            if (stream is null)
                 return NotFound();
-            }
 
-            return File(
-                stream,
-                photo.ContentType,
-                photo.FileName,
-                enableRangeProcessing: true);
+            return File(stream, photo.ContentType, photo.FileName, enableRangeProcessing: true);
         }
     }
 }
