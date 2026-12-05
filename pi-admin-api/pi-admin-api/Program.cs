@@ -89,11 +89,21 @@ builder.Services.AddSingleton<IHDSentinelService, HDSentinelService>();
 builder.Services.AddSingleton<DiskDiagnosticsCache>();
 builder.Services.AddScoped<StorageDetailService>();
 builder.Services.AddSingleton<PhotoDatabase>();
-builder.Services.AddSingleton<IPhotoRepository, PhotoRepository>();
 builder.Services.AddSingleton<IPhotoIndexService, PhotoIndexService>();
 builder.Services.AddSingleton<IPhotoThumbnailService, PhotoThumbnailService>();
 builder.Services.AddSingleton<IPhotoThumbnailGenerationService, PhotoThumbnailGenerationService>();
 builder.Services.AddSingleton<IPhotoPreviewService, PhotoPreviewService>();
+builder.Services.AddSingleton<PhotoWatcherService>();
+builder.Services.AddSingleton<IPhotoWatcherService>(provider => provider.GetRequiredService<PhotoWatcherService>());
+builder.Services.AddHostedService<PhotoWatcherService>(provider => provider.GetRequiredService<PhotoWatcherService>());
+builder.Services.AddSingleton<INasConfigService, NasConfigService>();
+builder.Services.AddSingleton<IStorageGuard, StorageGuard>();
+builder.Services.AddSingleton<IPhotoOperationGuard, PhotoOperationGuard>();
+builder.Services.AddSingleton<IPhotoCacheCleanupService, PhotoCacheCleanupService>();
+builder.Services.AddSingleton<IPhotoCacheGuard, PhotoCacheGuard>();
+builder.Services.AddSingleton<IPhotoSyncService, PhotoSyncService>();
+builder.Services.AddSingleton<IPhotoLibraryIdentityService, PhotoLibraryIdentityService>();
+
 
 builder.Services
     .AddOptions<PhotoOptions>()
@@ -108,6 +118,10 @@ builder.Services
 builder.Services.AddSingleton<IPhotoService, PhotoService>();
 #endregion
 //
+#region Repositories
+builder.Services.AddSingleton<IPhotoRepository, PhotoRepository>();
+builder.Services.AddSingleton<IPhotoPendingChangeRepository, PhotoPendingChangeRepository>();
+#endregion
 
 //
 #region cors
@@ -130,6 +144,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+app.Services.GetRequiredService<INasConfigService>();
 
 try
 {
@@ -138,14 +153,23 @@ try
 
     photoDatabase.Initialize();
 
+    var photoConfig = app.Services.GetRequiredService<INasConfigService>().GetPhotoConfig();
+
+    if (photoConfig.Enabled)
+    {
+        var identityService = app.Services.GetRequiredService<IPhotoLibraryIdentityService>();
+        identityService.Validate(photoConfig.StorageUuid, photoConfig.RelativePath);
+
+        app.Logger.LogInformation("Photo library identity validated successfully.");
+    }
+
     app.Logger.LogInformation(
         "Photo database initialized successfully.");
 }
 catch (Exception ex)
 {
-    app.Logger.LogError(
-        ex,
-        "Failed to initialize photo database.");
+    app.Logger.LogCritical(ex, "Failed to initialize photo database or validate photo library identity.");
+    throw;
 }
 
 app.UseSwagger();

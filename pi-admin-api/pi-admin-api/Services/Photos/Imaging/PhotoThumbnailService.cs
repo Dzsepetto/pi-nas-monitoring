@@ -6,14 +6,15 @@ using pi_admin_api.Services.Interfaces;
 
 namespace pi_admin_api.Services
 {
-    public class PhotoPreviewService : IPhotoPreviewService
+    public class PhotoThumbnailService : IPhotoThumbnailService
     {
         private readonly IPhotoRepository _repository;
         private readonly IPhotoService _photoService;
+        private readonly IPhotoCacheGuard _cacheGuard;
         private readonly PhotoOptions _options;
-        private readonly ILogger<PhotoPreviewService> _logger;
+        private readonly ILogger<PhotoThumbnailService> _logger;
 
-        private readonly string _previewRoot;
+        private readonly string _thumbnailRoot;
         private readonly SemaphoreSlim _processingSemaphore;
 
         private readonly SemaphoreSlim[] _photoLocks =
@@ -21,19 +22,22 @@ namespace pi_admin_api.Services
                 .Select(_ => new SemaphoreSlim(1, 1))
                 .ToArray();
 
-        public PhotoPreviewService(IPhotoRepository repository, IPhotoService photoService, IOptions<PhotoOptions> options, ILogger<PhotoPreviewService> logger)
+        public PhotoThumbnailService(IPhotoRepository repository, IPhotoService photoService, IOptions<PhotoOptions> options, ILogger<PhotoThumbnailService> logger, IPhotoCacheGuard cacheGuard)
         {
             _repository = repository;
             _photoService = photoService;
+            _cacheGuard = cacheGuard;
             _options = options.Value;
             _logger = logger;
 
-            _previewRoot = Path.GetFullPath(Path.Combine(_options.CachePath, "previews"));
+            _thumbnailRoot = Path.GetFullPath(Path.Combine(_options.CachePath, "thumbnails"));
 
-            _processingSemaphore = new SemaphoreSlim(1, 1);
+            var maxParallel = Math.Clamp(_options.MaxParallelProcessing, 1, 4);
+
+            _processingSemaphore = new SemaphoreSlim(maxParallel, maxParallel);
         }
 
-        public async Task<string?> GetPreviewAsync(string id, CancellationToken cancellationToken = default)
+        public async Task<string?> GetThumbnailAsync(string id, CancellationToken cancellationToken = default)
         {
             if (!IsValidId(id))
             {
@@ -47,6 +51,8 @@ namespace pi_admin_api.Services
 
             try
             {
+                using var cacheLease = await _cacheGuard.AcquireAsync(cancellationToken);
+
                 var photo = _repository.GetById(id);
 
                 if (photo == null)
@@ -54,19 +60,13 @@ namespace pi_admin_api.Services
                     return null;
                 }
 
-                var relativePath = GetPreviewPath(photo);
-                var fullPath = Path.Combine(_previewRoot, relativePath);
+                var relativePath = GetThumbnailPath(photo);
+                var fullPath = Path.Combine(_thumbnailRoot, relativePath);
 
                 if (File.Exists(fullPath))
                 {
-                    if (photo.PreviewPath != relativePath)
-                    {
-                        _repository.UpdatePreview(id, relativePath, DateTime.UtcNow);
-                    }
-                    else
-                    {
-                        _repository.UpdatePreviewLastAccessed(id, DateTime.UtcNow);
-                    }
+                    if (!_repository.UpdateThumbnail(photo, relativePath))
+                        return null;
 
                     return fullPath;
                 }
@@ -75,7 +75,7 @@ namespace pi_admin_api.Services
 
                 try
                 {
-                    return await Task.Run(() => GeneratePreview(photo, relativePath, fullPath, cancellationToken), cancellationToken);
+                    return await Task.Run(() => GenerateThumbnailAsync(photo, relativePath, fullPath, cancellationToken), cancellationToken);
                 }
                 finally
                 {
@@ -88,7 +88,7 @@ namespace pi_admin_api.Services
             }
         }
 
-        private string? GeneratePreview(PhotoEntity photo, string relativePath, string fullPath, CancellationToken cancellationToken)
+        private async Task<string?> GenerateThumbnailAsync(PhotoEntity photo, string relativePath, string fullPath, CancellationToken cancellationToken)
         {
             string? tempPath = null;
 
@@ -103,7 +103,7 @@ namespace pi_admin_api.Services
                     throw new IOException("Insufficient free cache space.");
                 }
 
-                using var source = _photoService.OpenPhoto(photo.Id);
+                using var source = await _photoService.OpenPhotoAsync(photo.Id, cancellationToken);
 
                 if (source == null)
                 {
@@ -126,25 +126,19 @@ namespace pi_admin_api.Services
 
                 image.AutoOrient();
 
-                var size = (uint)Math.Clamp(_options.PreviewMaxSize, 256, 4096);
+                var size = (uint)Math.Clamp(_options.ThumbnailSize, 64, 1024);
 
                 image.ColorSpace = ColorSpace.sRGB;
                 image.BackgroundColor = MagickColors.White;
                 image.Alpha(AlphaAction.Remove);
 
-                if (image.Width > size || image.Height > size)
-                {
-                    image.Resize(new MagickGeometry(size, size)
-                    {
-                        IgnoreAspectRatio = false
-                    });
-                }
-
+                image.Resize(new MagickGeometry(size, size) { FillArea = true });
+                image.Crop(size, size, Gravity.Center);
                 image.ResetPage();
                 image.Strip();
 
                 image.Format = MagickFormat.Jpeg;
-                image.Quality = (uint)Math.Clamp(_options.PreviewQuality, 1, 100);
+                image.Quality = (uint)Math.Clamp(_options.ThumbnailQuality, 1, 100);
 
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -163,9 +157,10 @@ namespace pi_admin_api.Services
 
                 File.Move(tempPath, fullPath, overwrite: true);
 
-                _repository.UpdatePreview(photo.Id, relativePath, DateTime.UtcNow);
+                if (!_repository.UpdateThumbnail(photo, relativePath))
+                    return null;
 
-                _logger.LogDebug("Preview generated: {PhotoId}", photo.Id);
+                _logger.LogDebug("Thumbnail generated: {PhotoId}", photo.Id);
 
                 return fullPath;
             }
@@ -175,7 +170,7 @@ namespace pi_admin_api.Services
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Preview generation failed: {PhotoId}", photo.Id);
+                _logger.LogWarning(ex, "Thumbnail generation failed: {PhotoId}", photo.Id);
 
                 throw;
             }
@@ -188,9 +183,9 @@ namespace pi_admin_api.Services
             }
         }
 
-        private string GetPreviewPath(PhotoEntity photo)
+        private string GetThumbnailPath(PhotoEntity photo)
         {
-            var version = $"{photo.LastModified.Ticks:x}-{photo.SizeBytes:x}-{_options.PreviewMaxSize}-{_options.PreviewQuality}";
+            var version = $"{photo.LastModified.Ticks:x}-{photo.SizeBytes:x}-{_options.ThumbnailSize}-{_options.ThumbnailQuality}";
 
             return Path.Combine(photo.Id[..2], $"{photo.Id}-{version}.jpg");
         }

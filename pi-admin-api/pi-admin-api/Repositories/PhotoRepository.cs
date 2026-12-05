@@ -228,7 +228,7 @@ namespace pi_admin_api.Repositories
             return command.ExecuteNonQuery() > 0;
         }
 
-        public void UpdateThumbnail(string id, string? thumbnailPath)
+        public bool UpdateThumbnail(PhotoEntity expectedPhoto, string? thumbnailPath)
         {
             using var connection = _database.CreateConnection();
             connection.Open();
@@ -238,16 +238,24 @@ namespace pi_admin_api.Repositories
             command.CommandText = """
                 update photos
                 set thumbnail_path = $thumbnailPath
-                where id = $id;
+                where id = $id
+                    and relative_path = $relativePath
+                    and last_modified = $lastModified
+                    and size_bytes = $sizeBytes
+                    and indexed_at = $indexedAt;
                 """;
 
-            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$id", expectedPhoto.Id);
+            command.Parameters.AddWithValue("$relativePath", expectedPhoto.RelativePath);
+            command.Parameters.AddWithValue("$lastModified", FormatDate(expectedPhoto.LastModified));
+            command.Parameters.AddWithValue("$sizeBytes", expectedPhoto.SizeBytes);
+            command.Parameters.AddWithValue("$indexedAt", FormatDate(expectedPhoto.IndexedAt));
             command.Parameters.AddWithValue("$thumbnailPath", (object?)thumbnailPath ?? DBNull.Value);
 
-            command.ExecuteNonQuery();
+            return command.ExecuteNonQuery() > 0;
         }
 
-        public void UpdatePreview(string id, string? previewPath, DateTime? lastAccessedAt)
+        public bool UpdatePreview(PhotoEntity expectedPhoto, string? previewPath, DateTime? lastAccessedAt)
         {
             using var connection = _database.CreateConnection();
             connection.Open();
@@ -259,17 +267,25 @@ namespace pi_admin_api.Repositories
                 set
                     preview_path = $previewPath,
                     preview_last_accessed_at = $lastAccessedAt
-                where id = $id;
+                where id = $id
+                    and relative_path = $relativePath
+                    and last_modified = $lastModified
+                    and size_bytes = $sizeBytes
+                    and indexed_at = $indexedAt;
                 """;
 
-            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$id", expectedPhoto.Id);
+            command.Parameters.AddWithValue("$relativePath", expectedPhoto.RelativePath);
+            command.Parameters.AddWithValue("$lastModified", FormatDate(expectedPhoto.LastModified));
+            command.Parameters.AddWithValue("$sizeBytes", expectedPhoto.SizeBytes);
+            command.Parameters.AddWithValue("$indexedAt", FormatDate(expectedPhoto.IndexedAt));
             command.Parameters.AddWithValue("$previewPath", (object?)previewPath ?? DBNull.Value);
             command.Parameters.AddWithValue("$lastAccessedAt", previewPath != null && lastAccessedAt.HasValue ? (object)FormatDate(lastAccessedAt.Value) : DBNull.Value);
 
-            command.ExecuteNonQuery();
+            return command.ExecuteNonQuery() > 0;
         }
 
-        public void UpdatePreviewLastAccessed(string id, DateTime lastAccessedAt)
+        public bool UpdatePreviewLastAccessed(PhotoEntity expectedPhoto, DateTime lastAccessedAt)
         {
             using var connection = _database.CreateConnection();
             connection.Open();
@@ -280,13 +296,22 @@ namespace pi_admin_api.Repositories
                 update photos
                 set preview_last_accessed_at = $lastAccessedAt
                 where id = $id
-                    and preview_path is not null;
+                    and relative_path = $relativePath
+                    and last_modified = $lastModified
+                    and size_bytes = $sizeBytes
+                    and indexed_at = $indexedAt
+                    and preview_path = $expectedPreviewPath;
                 """;
 
-            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$id", expectedPhoto.Id);
+            command.Parameters.AddWithValue("$relativePath", expectedPhoto.RelativePath);
+            command.Parameters.AddWithValue("$lastModified", FormatDate(expectedPhoto.LastModified));
+            command.Parameters.AddWithValue("$sizeBytes", expectedPhoto.SizeBytes);
+            command.Parameters.AddWithValue("$indexedAt", FormatDate(expectedPhoto.IndexedAt));
+            command.Parameters.AddWithValue("$expectedPreviewPath", (object?)expectedPhoto.PreviewPath ?? DBNull.Value);
             command.Parameters.AddWithValue("$lastAccessedAt", FormatDate(lastAccessedAt));
 
-            command.ExecuteNonQuery();
+            return command.ExecuteNonQuery() > 0;
         }
 
         public List<PhotoEntity> GetOldestPreviews(int limit)

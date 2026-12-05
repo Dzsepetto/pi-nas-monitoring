@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using pi_admin_api.Models.Storage;
+using pi_admin_api.Services.Interfaces;
 
 namespace pi_admin_api.Services;
 
@@ -13,37 +14,41 @@ public sealed class StorageSummaryService
 
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly ILogger<StorageSummaryService> _logger;
+    private readonly INasConfigService _nasConfigService;
 
     private readonly Dictionary<string, (long usedBytes, DateTimeOffset updatedAt)> _spaceCache = new(StringComparer.OrdinalIgnoreCase);
 
     private List<StorageSummaryDto>? _cached;
     private DateTimeOffset _expiresAt;
+    private DateTimeOffset _lastCollectedAt;
 
-    public StorageSummaryService(ILogger<StorageSummaryService> logger)
+    public StorageSummaryService(ILogger<StorageSummaryService> logger, INasConfigService nasConfigService)
     {
         _logger = logger;
+        _nasConfigService = nasConfigService;
     }
 
     public async Task<List<StorageSummaryDto>> GetSummaryAsync(CancellationToken cancellationToken)
     {
         if (_cached is not null && DateTimeOffset.UtcNow < _expiresAt)
-            return _cached;
+            return ApplyConfiguration(_cached);
 
         await _refreshLock.WaitAsync(cancellationToken);
 
         try
         {
             if (_cached is not null && DateTimeOffset.UtcNow < _expiresAt)
-                return _cached;
+                return ApplyConfiguration(_cached);
 
             try
             {
                 var fresh = await CollectAsync(cancellationToken);
 
+                _lastCollectedAt = DateTimeOffset.UtcNow;
                 _cached = fresh;
                 _expiresAt = DateTimeOffset.UtcNow.Add(CacheDuration);
 
-                return fresh;
+                return ApplyConfiguration(fresh);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -52,7 +57,7 @@ public sealed class StorageSummaryService
                 if (_cached is not null)
                 {
                     _expiresAt = DateTimeOffset.UtcNow.AddSeconds(5);
-                    return _cached;
+                    return ApplyConfiguration(_cached);
                 }
 
                 throw;
@@ -62,6 +67,54 @@ public sealed class StorageSummaryService
         {
             _refreshLock.Release();
         }
+    }
+
+    private List<StorageSummaryDto> ApplyConfiguration(List<StorageSummaryDto> summaries)
+    {
+        var config = _nasConfigService.GetConfig().Storages;
+        var result = new List<StorageSummaryDto>();
+        var detectedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var drive in summaries)
+        {
+            detectedIds.Add(drive.Uuid);
+            config.TryGetValue(drive.Uuid, out var settings);
+
+            if (settings?.Visible == false)
+                continue;
+
+            result.Add(new StorageSummaryDto
+            {
+                Uuid = drive.Uuid,
+                DisplayName = string.IsNullOrWhiteSpace(settings?.DisplayName) ? drive.DisplayName : settings.DisplayName,
+                IsConnected = drive.IsConnected,
+                IsMounted = drive.IsMounted,
+                Device = drive.Device,
+                MountPoint = drive.MountPoint,
+                PowerState = drive.PowerState,
+                TotalBytes = drive.TotalBytes,
+                UsedBytes = drive.UsedBytes,
+                LastUpdated = drive.LastUpdated
+            });
+        }
+
+        foreach (var entry in config)
+        {
+            if (!entry.Value.Visible || detectedIds.Contains(entry.Key))
+                continue;
+
+            result.Add(new StorageSummaryDto
+            {
+                Uuid = entry.Key,
+                DisplayName = string.IsNullOrWhiteSpace(entry.Value.DisplayName) ? entry.Key : entry.Value.DisplayName,
+                IsConnected = false,
+                IsMounted = false,
+                PowerState = "unknown",
+                LastUpdated = _lastCollectedAt
+            });
+        }
+
+        return result.OrderBy(drive => config.TryGetValue(drive.Uuid, out var settings) ? settings.SortOrder : int.MaxValue).ThenBy(drive => drive.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(drive => drive.Uuid, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private sealed record BlockDevice(string Path, string? Uuid, string? Label,

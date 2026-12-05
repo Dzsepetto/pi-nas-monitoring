@@ -8,5 +8,5 @@ public interface IPhotoService
 
     PhotoDto? GetPhoto(string id);
 
-    FileStream? OpenPhoto(string id);
+    Task<FileStream?> OpenPhotoAsync(string id, CancellationToken cancellationToken = default);
 }

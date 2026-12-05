@@ -55,14 +55,14 @@ namespace pi_admin_api.Controllers
         }
 
         [HttpGet("{id}/original")]
-        public IActionResult GetOriginal(string id)
+        public async Task<IActionResult> GetOriginal(string id, CancellationToken cancellationToken)
         {
             var photo = _photoService.GetPhoto(id);
 
             if (photo is null)
                 return NotFound();
 
-            var stream = _photoService.OpenPhoto(id);
+            var stream = await _photoService.OpenPhotoAsync(id, cancellationToken);
 
             if (stream is null)
                 return NotFound();
@@ -82,14 +82,14 @@ namespace pi_admin_api.Controllers
         }
 
         [HttpGet("{id}/download")]
-        public IActionResult DownloadPhoto(string id)
+        public async Task<IActionResult> DownloadPhoto(string id, CancellationToken cancellationToken)
         {
             var photo = _photoService.GetPhoto(id);
 
             if (photo is null)
                 return NotFound();
 
-            var stream = _photoService.OpenPhoto(id);
+            var stream = await _photoService.OpenPhotoAsync(id, cancellationToken);
 
             if (stream is null)
                 return NotFound();

@@ -12,6 +12,8 @@ namespace pi_admin_api.Services
         private readonly PhotoOptions _options;
         private readonly ILogger<PhotoThumbnailGenerationService> _logger;
         private readonly IHostApplicationLifetime _applicationLifetime;
+        private readonly IPhotoOperationGuard _operationGuard;
+
 
         private readonly object _lock = new();
 
@@ -19,13 +21,14 @@ namespace pi_admin_api.Services
 
         private PhotoThumbnailGenerationStatus _status = new();
 
-        public PhotoThumbnailGenerationService(IPhotoRepository repository, IPhotoThumbnailService thumbnailService, IOptions<PhotoOptions> options, ILogger<PhotoThumbnailGenerationService> logger, IHostApplicationLifetime applicationLifetime)
+        public PhotoThumbnailGenerationService(IPhotoRepository repository, IPhotoThumbnailService thumbnailService, IOptions<PhotoOptions> options, ILogger<PhotoThumbnailGenerationService> logger, IHostApplicationLifetime applicationLifetime, IPhotoOperationGuard operationGuard)
         {
             _repository = repository;
             _thumbnailService = thumbnailService;
             _options = options.Value;
             _logger = logger;
             _applicationLifetime = applicationLifetime;
+            _operationGuard = operationGuard;
         }
 
         public bool Start(int? limit = null)
@@ -33,29 +36,50 @@ namespace pi_admin_api.Services
             lock (_lock)
             {
                 if (_status.IsRunning || _applicationLifetime.ApplicationStopping.IsCancellationRequested)
-                {
                     return false;
-                }
 
                 if (limit.HasValue && limit.Value <= 0)
-                {
                     return false;
-                }
 
-                _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_applicationLifetime.ApplicationStopping);
+                var lease = _operationGuard.TryAcquire("ThumbnailGeneration");
 
-                _status = new PhotoThumbnailGenerationStatus
+                if (lease == null)
+                    return false;
+
+                try
                 {
-                    IsRunning = true,
-                    Status = "Running",
-                    StartedAt = DateTime.UtcNow
-                };
+                    _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_applicationLifetime.ApplicationStopping);
 
-                var token = _cancellationTokenSource.Token;
+                    _status = new PhotoThumbnailGenerationStatus
+                    {
+                        IsRunning = true,
+                        Status = "Running",
+                        StartedAt = DateTime.UtcNow
+                    };
 
-                _ = Task.Run(() => RunGenerationAsync(limit, token));
+                    var token = _cancellationTokenSource.Token;
 
-                return true;
+                    _ = Task.Run(async () =>
+                    {
+                        using (lease)
+                        {
+                            await RunGenerationAsync(limit, token);
+                        }
+                    });
+
+                    return true;
+                }
+                catch
+                {
+                    _cancellationTokenSource?.Dispose();
+                    _cancellationTokenSource = null;
+                    _status.IsRunning = false;
+                    _status.Status = "Failed";
+
+                    lease.Dispose();
+
+                    throw;
+                }
             }
         }
 
