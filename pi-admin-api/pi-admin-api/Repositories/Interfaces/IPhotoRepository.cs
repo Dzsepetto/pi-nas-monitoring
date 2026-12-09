@@ -20,9 +20,11 @@ namespace pi_admin_api.Repositories.Interfaces
 
         bool UpdateThumbnail(PhotoEntity expectedPhoto, string? thumbnailPath);
 
-        bool UpdatePreview(PhotoEntity expectedPhoto, string? previewPath, DateTime? lastAccessedAt);
-
+        bool UpdatePreview(PhotoEntity expectedPhoto, string? previewPath, DateTime? lastAccessedAt, long? previewSizeBytes = null);
         bool UpdatePreviewLastAccessed(PhotoEntity expectedPhoto, DateTime lastAccessedAt);
+        long GetPreviewCacheSize();
+
+        int GetPreviewsWithUnknownSizeCount();
 
         List<PhotoEntity> GetOldestPreviews(int limit);
         List<PhotoEntity> GetThumbnailBatch(string? afterId, int batchSize);

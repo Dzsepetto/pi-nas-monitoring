@@ -153,6 +153,8 @@ namespace pi_admin_api.Services
                     FailedPhotos = _status.FailedPhotos,
                     GeneratedThumbnails = _status.GeneratedThumbnails,
                     GeneratedPreviews = _status.GeneratedPreviews,
+                    FailedThumbnails = _status.FailedThumbnails,
+                    FailedPreviews = _status.FailedPreviews,
                     DeletedCacheFiles = _status.DeletedCacheFiles,
                     CacheScanStatus = _status.CacheScanStatus,
                     CacheScanError = _status.CacheScanError,
@@ -227,7 +229,7 @@ namespace pi_admin_api.Services
             if (changes.Count == 0)
             {
                 token.ThrowIfCancellationRequested();
-                await CompleteQuickSyncAsync(state.FullScanVersion, token);
+                await CompleteQuickSyncAsync(state.FullScanVersion, token, scanCache: false);
                 return;
             }
 
@@ -733,45 +735,74 @@ namespace pi_admin_api.Services
             await GenerateCacheAsync(indexedPhoto, storage, config, token);
         }
 
-        private async Task GenerateCacheAsync(PhotoEntity photo, StorageGuardResult storage, PhotoLibraryConfig config, CancellationToken token)
+        private async Task GenerateCacheAsync(PhotoEntity photo, StorageGuardResult storage, PhotoLibraryConfig config, CancellationToken token, bool validateStorage = true)
         {
             if (config.GenerateThumbnailsOnSync)
             {
-                await ValidateStorageAsync(storage, config, token);
+                token.ThrowIfCancellationRequested();
 
-                var thumbnail = await _thumbnailService.GetThumbnailAsync(photo.Id, token);
+                if (validateStorage)
+                    await ValidateStorageAsync(storage, config, token);
 
-                if (string.IsNullOrWhiteSpace(thumbnail))
-                    throw new IOException("Thumbnail generation failed.");
+                try
+                {
+                    var thumbnail = await _thumbnailService.GetThumbnailAsync(photo.Id, token);
 
-                if (string.IsNullOrWhiteSpace(photo.ThumbnailPath))
+                    if (string.IsNullOrWhiteSpace(thumbnail))
+                        throw new IOException("Thumbnail generation failed.");
+
+                    if (string.IsNullOrWhiteSpace(photo.ThumbnailPath))
+                    {
+                        lock (_lock)
+                            _status.GeneratedThumbnails++;
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
                 {
                     lock (_lock)
-                    {
-                        _status.GeneratedThumbnails++;
-                    }
+                        _status.FailedThumbnails++;
+
+                    _logger.LogWarning(ex, "Failed to generate thumbnail: {RelativePath}", photo.RelativePath);
                 }
             }
 
             if (config.GeneratePreviewsOnSync)
             {
-                await ValidateStorageAsync(storage, config, token);
+                token.ThrowIfCancellationRequested();
 
-                var preview = await _previewService.GetPreviewAsync(photo.Id, token);
+                if (validateStorage)
+                    await ValidateStorageAsync(storage, config, token);
 
-                if (string.IsNullOrWhiteSpace(preview))
-                    throw new IOException("Preview generation failed.");
+                try
+                {
+                    var preview = await _previewService.GetPreviewAsync(photo.Id, token);
 
-                if (string.IsNullOrWhiteSpace(photo.PreviewPath))
+                    if (string.IsNullOrWhiteSpace(preview))
+                        throw new IOException("Preview generation failed.");
+
+                    if (string.IsNullOrWhiteSpace(photo.PreviewPath))
+                    {
+                        lock (_lock)
+                            _status.GeneratedPreviews++;
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
                 {
                     lock (_lock)
-                    {
-                        _status.GeneratedPreviews++;
-                    }
+                        _status.FailedPreviews++;
+
+                    _logger.LogWarning(ex, "Failed to generate preview: {RelativePath}", photo.RelativePath);
                 }
             }
         }
-
         private async Task ValidateStorageAsync(StorageGuardResult original, PhotoLibraryConfig config, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -897,7 +928,7 @@ namespace pi_admin_api.Services
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
         }
 
-        private async Task CompleteQuickSyncAsync(long expectedVersion, CancellationToken token)
+        private async Task CompleteQuickSyncAsync(long expectedVersion, CancellationToken token, bool scanCache = true)
         {
             await _watcherService.FlushPendingChangesAsync(token);
 
@@ -919,7 +950,7 @@ namespace pi_admin_api.Services
 
             if (_pendingRepository.CompleteQuickSync(expectedVersion))
             {
-                await FinishSuccessfulSyncAsync(token);
+                await FinishSuccessfulSyncAsync(token, scanCache);
             }
             else
             {
@@ -930,11 +961,17 @@ namespace pi_admin_api.Services
         }
 
 
-        private async Task FinishSuccessfulSyncAsync(CancellationToken token)
+        private async Task FinishSuccessfulSyncAsync(CancellationToken token, bool scanCache = true)
         {
-            token.ThrowIfCancellationRequested();
+            await _watcherService.FlushPendingChangesAsync(CancellationToken.None);
 
-            await _watcherService.FlushPendingChangesAsync(token);
+            var state = _pendingRepository.GetSyncState();
+
+            if (state.RequiresFullScan)
+            {
+                Finish("FullScanRequired", state.FullScanReason);
+                return;
+            }
 
             if (_pendingRepository.GetCount() > 0)
             {
@@ -942,9 +979,12 @@ namespace pi_admin_api.Services
                 return;
             }
 
-            if (_pendingRepository.GetSyncState().RequiresFullScan)
+            if (!scanCache)
             {
-                Finish("FullScanRequired", _pendingRepository.GetSyncState().FullScanReason);
+                lock (_lock)
+                    _status.CacheScanStatus = "Skipped";
+
+                Finish("Completed");
                 return;
             }
 
@@ -955,6 +995,8 @@ namespace pi_admin_api.Services
 
             try
             {
+                token.ThrowIfCancellationRequested();
+
                 var result = await _cacheCleanupService.ScanDuringSyncAsync(token);
 
                 lock (_lock)
@@ -970,7 +1012,7 @@ namespace pi_admin_api.Services
                 lock (_lock)
                     _status.CacheScanStatus = "Cancelled";
 
-                throw;
+                _logger.LogInformation("Cache scan cancelled after successful photo synchronization.");
             }
             catch (Exception ex)
             {
@@ -983,11 +1025,9 @@ namespace pi_admin_api.Services
                 }
             }
 
-            token.ThrowIfCancellationRequested();
+            await _watcherService.FlushPendingChangesAsync(CancellationToken.None);
 
-            await _watcherService.FlushPendingChangesAsync(token);
-
-            var state = _pendingRepository.GetSyncState();
+            state = _pendingRepository.GetSyncState();
 
             if (state.RequiresFullScan)
             {
@@ -1024,62 +1064,30 @@ namespace pi_admin_api.Services
             while (true)
             {
                 token.ThrowIfCancellationRequested();
+
                 await ValidateStorageAsync(storage, config, token);
                 EnsureFullScanVersion(expectedVersion);
 
                 var batch = _repository.GetThumbnailBatch(afterId, FullScanBatchSize);
+
                 if (batch.Count == 0)
                     break;
 
                 foreach (var photo in batch)
                 {
                     token.ThrowIfCancellationRequested();
+
                     if (DateTime.UtcNow >= nextStorageValidation)
                     {
                         await ValidateStorageAsync(storage, config, token);
                         EnsureFullScanVersion(expectedVersion);
+
                         nextStorageValidation = DateTime.UtcNow.AddSeconds(10);
                     }
 
                     SetCurrentFile(photo.RelativePath);
-                    try
-                    {
-                        if (config.GenerateThumbnailsOnSync)
-                        {
-                            var thumbnail = await _thumbnailService.GetThumbnailAsync(photo.Id, token);
-                            if (string.IsNullOrWhiteSpace(thumbnail))
-                                throw new IOException("Thumbnail generation failed.");
 
-                            if (string.IsNullOrWhiteSpace(photo.ThumbnailPath))
-                            {
-                                lock (_lock)
-                                    _status.GeneratedThumbnails++;
-                            }
-                        }
-
-                        if (config.GeneratePreviewsOnSync)
-                        {
-                            var preview = await _previewService.GetPreviewAsync(photo.Id, token);
-                            if (string.IsNullOrWhiteSpace(preview))
-                                throw new IOException("Preview generation failed.");
-
-                            if (string.IsNullOrWhiteSpace(photo.PreviewPath))
-                            {
-                                lock (_lock)
-                                    _status.GeneratedPreviews++;
-                            }
-                        }
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "Failed to generate photo cache: {RelativePath}", photo.RelativePath);
-                        lock (_lock)
-                            _status.FailedPhotos++;
-                    }
+                    await GenerateCacheAsync(photo, storage, config, token, validateStorage: false);
                 }
 
                 afterId = batch[^1].Id;

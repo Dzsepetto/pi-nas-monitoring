@@ -1,5 +1,4 @@
 ﻿using System.Text.RegularExpressions;
-using Microsoft.Extensions.Options;
 using pi_admin_api.Models.Photos;
 using pi_admin_api.Repositories.Interfaces;
 using pi_admin_api.Services.Interfaces;
@@ -11,7 +10,9 @@ namespace pi_admin_api.Services
         private readonly IPhotoRepository _repository;
         private readonly IPhotoOperationGuard _operationGuard;
         private readonly IPhotoCacheGuard _cacheGuard;
+        private readonly IPhotoCacheStorageGuard _storageGuard;
         private readonly ILogger<PhotoCacheCleanupService> _logger;
+        private readonly IPhotoPreviewCacheService _previewCacheService;
 
         private readonly string _cacheRoot;
         private readonly string _thumbnailRoot;
@@ -25,27 +26,18 @@ namespace pi_admin_api.Services
             @"^[a-f0-9]{64}-[a-zA-Z0-9_-]+\.jpg$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-        public PhotoCacheCleanupService(IPhotoRepository repository, IPhotoOperationGuard operationGuard, IPhotoCacheGuard cacheGuard, IOptions<PhotoOptions> options, ILogger<PhotoCacheCleanupService> logger)
+        public PhotoCacheCleanupService(IPhotoRepository repository, IPhotoOperationGuard operationGuard, IPhotoCacheGuard cacheGuard, ILogger<PhotoCacheCleanupService> logger, IPhotoPreviewCacheService previewCacheService, IPhotoCacheStorageGuard storageGuard)
         {
             _repository = repository;
             _operationGuard = operationGuard;
             _cacheGuard = cacheGuard;
             _logger = logger;
+            _previewCacheService = previewCacheService;
+            _storageGuard = storageGuard;
 
-            if (string.IsNullOrWhiteSpace(options.Value.CachePath) || !Path.IsPathFullyQualified(options.Value.CachePath))
-                throw new InvalidOperationException("Photos:CachePath must be an absolute path.");
-
-            _cacheRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Value.CachePath));
+            _cacheRoot = _storageGuard.CacheRoot;
             _thumbnailRoot = Path.Combine(_cacheRoot, "thumbnails");
             _previewRoot = Path.Combine(_cacheRoot, "previews");
-
-            var photoRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Value.RootPath));
-
-            if (PathsOverlap(_cacheRoot, photoRoot))
-                throw new InvalidOperationException("Photo cache and original photo paths must not overlap.");
-
-            if (string.Equals(_cacheRoot, Path.GetPathRoot(_cacheRoot), StringComparison.Ordinal))
-                throw new InvalidOperationException("The filesystem root cannot be used as a photo cache.");
         }
 
         public Task<PhotoCacheCleanupResult> ScanAsync(CancellationToken cancellationToken = default)
@@ -84,7 +76,7 @@ namespace pi_admin_api.Services
         {
             token.ThrowIfCancellationRequested();
 
-            ValidateDirectory(_cacheRoot);
+            _storageGuard.ValidateStorage();
 
             var result = new PhotoCacheCleanupResult
             {
@@ -101,6 +93,8 @@ namespace pi_admin_api.Services
 
             ProcessDirectory(_thumbnailRoot, referencedThumbnails, true, dryRun, cutoff, result, token);
             ProcessDirectory(_previewRoot, referencedPreviews, false, dryRun, cutoff, result, token);
+
+            _storageGuard.ValidateStorage();
 
             result.FinishedAt = DateTime.UtcNow;
 
@@ -150,9 +144,11 @@ namespace pi_admin_api.Services
 
         private void ProcessDirectory(string rootPath, HashSet<string> referencedPaths, bool isThumbnail, bool dryRun, DateTime cutoff, PhotoCacheCleanupResult result, CancellationToken token)
         {
+            _storageGuard.ValidateStorage();
+
             try
             {
-                ValidateDirectory(rootPath);
+                _storageGuard.ValidateDirectory(rootPath);
             }
             catch (DirectoryNotFoundException)
             {
@@ -165,58 +161,76 @@ namespace pi_admin_api.Services
 
             var enumerationOptions = new EnumerationOptions
             {
-                RecurseSubdirectories = true,
+                RecurseSubdirectories = false,
                 IgnoreInaccessible = false,
                 AttributesToSkip = FileAttributes.ReparsePoint
             };
 
-            foreach (var filePath in Directory.EnumerateFiles(rootPath, "*", enumerationOptions))
+            foreach (var directory in Directory.EnumerateDirectories(rootPath, "*", enumerationOptions))
             {
                 token.ThrowIfCancellationRequested();
 
-                result.ScannedFiles++;
+                var directoryName = Path.GetFileName(directory);
 
-                var relativePath = NormalizeRelativePath(Path.GetRelativePath(rootPath, filePath));
-
-                if (referencedPaths.Contains(relativePath))
-                {
-                    result.ReferencedFiles++;
+                if (directoryName.Length != 2 || !directoryName.All(Uri.IsHexDigit))
                     continue;
-                }
 
-                if (!IsValidCacheFile(relativePath))
-                {
-                    result.SkippedFiles++;
-                    continue;
-                }
+                _storageGuard.ValidateDirectory(directory);
 
-                try
+                foreach (var filePath in Directory.EnumerateFiles(directory, "*", enumerationOptions))
                 {
-                    ProcessFile(filePath, rootPath, referencedPaths, relativePath, isThumbnail, dryRun, cutoff, result, token);
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (FileNotFoundException)
-                {
-                    result.SkippedFiles++;
-                }
-                catch (DirectoryNotFoundException)
-                {
-                    result.SkippedFiles++;
-                }
-                catch (IOException ex)
-                {
-                    result.FailedFiles++;
+                    token.ThrowIfCancellationRequested();
 
-                    _logger.LogWarning(ex, "Failed to process cache file: {FilePath}", filePath);
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    result.FailedFiles++;
+                    result.ScannedFiles++;
 
-                    _logger.LogWarning(ex, "Access denied for cache file: {FilePath}", filePath);
+                    var relativePath = NormalizeRelativePath(Path.GetRelativePath(rootPath, filePath));
+
+                    if (referencedPaths.Contains(relativePath))
+                    {
+                        result.ReferencedFiles++;
+                        continue;
+                    }
+
+                    if (!IsValidCacheFile(relativePath))
+                    {
+                        result.SkippedFiles++;
+                        continue;
+                    }
+
+                    try
+                    {
+                        ProcessFile(filePath, rootPath, referencedPaths, relativePath, isThumbnail, dryRun, cutoff, result, token);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        _storageGuard.ValidateStorage();
+                        result.SkippedFiles++;
+                    }
+                    catch (DirectoryNotFoundException)
+                    {
+                        _storageGuard.ValidateStorage();
+                        result.SkippedFiles++;
+                    }
+                    catch (IOException ex)
+                    {
+                        _storageGuard.ValidateStorage();
+
+                        result.FailedFiles++;
+
+                        _logger.LogWarning(ex, "Failed to process cache file: {FilePath}", filePath);
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        _storageGuard.ValidateStorage();
+
+                        result.FailedFiles++;
+
+                        _logger.LogWarning(ex, "Access denied for cache file: {FilePath}", filePath);
+                    }
                 }
             }
         }
@@ -231,13 +245,7 @@ namespace pi_admin_api.Services
             if (!fullPath.StartsWith(rootPrefix, StringComparison.Ordinal))
                 throw new InvalidOperationException("Cache file is outside the configured cache directory.");
 
-            var attributes = File.GetAttributes(fullPath);
-
-            if ((attributes & FileAttributes.ReparsePoint) != 0 || (attributes & FileAttributes.Directory) != 0)
-            {
-                result.SkippedFiles++;
-                return;
-            }
+            _storageGuard.ValidateFile(fullPath);
 
             var fileInfo = new FileInfo(fullPath);
 
@@ -248,6 +256,7 @@ namespace pi_admin_api.Services
             }
 
             var sizeBytes = fileInfo.Length;
+            var lastWriteTime = fileInfo.LastWriteTimeUtc;
 
             if (isThumbnail)
                 result.OrphanedThumbnails++;
@@ -261,19 +270,25 @@ namespace pi_admin_api.Services
 
             token.ThrowIfCancellationRequested();
 
-            ValidateDirectory(Path.GetDirectoryName(fullPath)!);
+            _storageGuard.ValidateFile(fullPath);
 
             if (referencedPaths.Contains(relativePath))
                 return;
 
-            var currentAttributes = File.GetAttributes(fullPath);
+            var photoId = Path.GetFileName(fullPath)[..64];
+            var currentPhoto = _repository.GetById(photoId);
 
-            if ((currentAttributes & FileAttributes.ReparsePoint) != 0 || (currentAttributes & FileAttributes.Directory) != 0)
-                throw new InvalidOperationException("Cache file type changed during cleanup.");
+            var currentPath = isThumbnail ? currentPhoto?.ThumbnailPath : currentPhoto?.PreviewPath;
+
+            if (!string.IsNullOrWhiteSpace(currentPath) && NormalizeRelativePath(currentPath) == relativePath)
+            {
+                result.SkippedFiles++;
+                return;
+            }
 
             fileInfo.Refresh();
 
-            if (fileInfo.LastWriteTimeUtc >= cutoff || fileInfo.Length != sizeBytes)
+            if (fileInfo.LastWriteTimeUtc >= cutoff || fileInfo.LastWriteTimeUtc != lastWriteTime || fileInfo.Length != sizeBytes)
             {
                 result.SkippedFiles++;
                 return;
@@ -281,12 +296,19 @@ namespace pi_admin_api.Services
 
             token.ThrowIfCancellationRequested();
 
+            _storageGuard.ValidateFile(fullPath);
+
             File.Delete(fullPath);
 
             if (isThumbnail)
+            {
                 result.DeletedThumbnails++;
+            }
             else
+            {
+                _previewCacheService.InvalidateCacheSize();
                 result.DeletedPreviews++;
+            }
 
             result.FreedBytes += sizeBytes;
         }
@@ -321,35 +343,6 @@ namespace pi_admin_api.Services
                 throw new InvalidOperationException("Invalid cache path segment.");
 
             return normalized;
-        }
-
-        private static bool PathsOverlap(string first, string second)
-        {
-            if (string.Equals(first, second, StringComparison.Ordinal))
-                return true;
-
-            var firstPrefix = Path.TrimEndingDirectorySeparator(first) + Path.DirectorySeparatorChar;
-            var secondPrefix = Path.TrimEndingDirectorySeparator(second) + Path.DirectorySeparatorChar;
-
-            return first.StartsWith(secondPrefix, StringComparison.Ordinal) || second.StartsWith(firstPrefix, StringComparison.Ordinal);
-        }
-
-        private static void ValidateDirectory(string path)
-        {
-            DirectoryInfo? directory = new DirectoryInfo(path);
-
-            while (directory != null)
-            {
-                var attributes = File.GetAttributes(directory.FullName);
-
-                if ((attributes & FileAttributes.Directory) == 0)
-                    throw new InvalidOperationException($"Cache path is not a directory: {directory.FullName}");
-
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidOperationException($"Symbolic links are not supported in cache paths: {directory.FullName}");
-
-                directory = directory.Parent;
-            }
         }
     }
 }

@@ -25,6 +25,7 @@
         public string? ThumbnailPath { get; set; }
 
         public string? PreviewPath { get; set; }
+        public long? PreviewSizeBytes { get; set; }
 
         public DateTime? PreviewLastAccessedAt { get; set; }
     }

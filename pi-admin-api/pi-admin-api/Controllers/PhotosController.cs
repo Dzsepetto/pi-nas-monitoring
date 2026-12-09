@@ -44,14 +44,14 @@ namespace pi_admin_api.Controllers
         [HttpGet("{id}/thumbnail")]
         public async Task<IActionResult> GetThumbnail(string id, CancellationToken cancellationToken)
         {
-            var path = await _thumbnailService.GetThumbnailAsync(id, cancellationToken);
+            var stream = await _thumbnailService.OpenThumbnailAsync(id, cancellationToken);
 
-            if (path is null)
+            if (stream is null)
                 return NotFound();
 
             Response.Headers.CacheControl = "private, no-cache";
 
-            return PhysicalFile(path, "image/jpeg");
+            return File(stream, "image/jpeg");
         }
 
         [HttpGet("{id}/original")]
@@ -73,12 +73,12 @@ namespace pi_admin_api.Controllers
         [HttpGet("{id}/preview")]
         public async Task<IActionResult> GetPreview(string id, CancellationToken cancellationToken)
         {
-            var previewPath = await _previewService.GetPreviewAsync(id, cancellationToken);
+            var stream = await _previewService.OpenPreviewAsync(id, cancellationToken);
 
-            if (previewPath is null)
+            if (stream is null)
                 return NotFound();
 
-            return PhysicalFile(previewPath, "image/jpeg", enableRangeProcessing: true);
+            return File(stream, "image/jpeg", enableRangeProcessing: true);
         }
 
         [HttpGet("{id}/download")]

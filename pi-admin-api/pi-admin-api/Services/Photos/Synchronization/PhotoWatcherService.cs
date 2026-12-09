@@ -253,7 +253,7 @@ namespace pi_admin_api.Services
                 }
 
                 foreach (var change in pending.Values)
-                {
+                { 
                     try
                     {
                         _repository.Upsert(change.RelativePath, change.ChangeType);

@@ -8,6 +8,7 @@ namespace pi_admin_api.Services.Interfaces
         NasConfig GetConfig();
         StorageConfigItem? GetStorageConfig(string uuid);
         PhotoLibraryConfig GetPhotoConfig();
+        PhotoCacheConfig GetPhotoCacheConfig();
         void UpdateConfig(NasConfig config);
         void Reload();
     }

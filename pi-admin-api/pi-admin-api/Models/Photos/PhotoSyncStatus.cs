@@ -20,6 +20,8 @@
 
         public long GeneratedThumbnails { get; set; }
         public long GeneratedPreviews { get; set; }
+        public long FailedThumbnails { get; set; }
+        public long FailedPreviews { get; set; }
         public long DeletedCacheFiles { get; set; }
 
         public string CacheScanStatus { get; set; } = "NotStarted";

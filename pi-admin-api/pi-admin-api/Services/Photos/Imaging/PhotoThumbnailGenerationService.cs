@@ -13,6 +13,7 @@ namespace pi_admin_api.Services
         private readonly ILogger<PhotoThumbnailGenerationService> _logger;
         private readonly IHostApplicationLifetime _applicationLifetime;
         private readonly IPhotoOperationGuard _operationGuard;
+        private readonly IPhotoCacheStorageGuard _storageGuard;
 
 
         private readonly object _lock = new();
@@ -21,7 +22,7 @@ namespace pi_admin_api.Services
 
         private PhotoThumbnailGenerationStatus _status = new();
 
-        public PhotoThumbnailGenerationService(IPhotoRepository repository, IPhotoThumbnailService thumbnailService, IOptions<PhotoOptions> options, ILogger<PhotoThumbnailGenerationService> logger, IHostApplicationLifetime applicationLifetime, IPhotoOperationGuard operationGuard)
+        public PhotoThumbnailGenerationService(IPhotoRepository repository, IPhotoThumbnailService thumbnailService, IOptions<PhotoOptions> options, ILogger<PhotoThumbnailGenerationService> logger, IHostApplicationLifetime applicationLifetime, IPhotoOperationGuard operationGuard, IPhotoCacheStorageGuard storageGuard)
         {
             _repository = repository;
             _thumbnailService = thumbnailService;
@@ -29,6 +30,7 @@ namespace pi_admin_api.Services
             _logger = logger;
             _applicationLifetime = applicationLifetime;
             _operationGuard = operationGuard;
+            _storageGuard = storageGuard;
         }
 
         public bool Start(int? limit = null)
@@ -250,11 +252,17 @@ namespace pi_admin_api.Services
 
         private bool ThumbnailExists(PhotoEntity photo)
         {
+            _storageGuard.ValidateStorage();
+
             var version = $"{photo.LastModified.Ticks:x}-{photo.SizeBytes:x}-{_options.ThumbnailSize}-{_options.ThumbnailQuality}";
+            var path = Path.Combine(_storageGuard.CacheRoot, "thumbnails", photo.Id[..2], $"{photo.Id}-{version}.jpg");
 
-            var path = Path.Combine(_options.CachePath, "thumbnails", photo.Id[..2], $"{photo.Id}-{version}.jpg");
+            if (!File.Exists(path))
+                return false;
 
-            return File.Exists(path);
+            _storageGuard.ValidateFile(path);
+
+            return true;
         }
 
         private void Finish(string status, string? error = null)

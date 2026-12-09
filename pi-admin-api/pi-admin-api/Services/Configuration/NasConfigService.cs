@@ -64,6 +64,13 @@ namespace pi_admin_api.Services
                 return Clone(_config.Photos);
             }
         }
+        public PhotoCacheConfig GetPhotoCacheConfig()
+        {
+            lock (_lock)
+            {
+                return Clone(_config.PhotoCache);
+            }
+        }
 
         public void UpdateConfig(NasConfig config)
         {
@@ -74,6 +81,7 @@ namespace pi_admin_api.Services
                 var updatedConfig = Clone(config);
 
                 ValidateConfig(updatedConfig);
+                EnsurePhotoCacheConfigUnchanged(_config.PhotoCache, updatedConfig.PhotoCache);
 
                 if (updatedConfig.Photos.Enabled)
                     _identityService.Validate(updatedConfig.Photos.StorageUuid, updatedConfig.Photos.RelativePath);
@@ -91,6 +99,8 @@ namespace pi_admin_api.Services
             lock (_lock)
             {
                 var updatedConfig = LoadConfig();
+
+                EnsurePhotoCacheConfigUnchanged(_config.PhotoCache, updatedConfig.PhotoCache);
 
                 if (updatedConfig.Photos.Enabled)
                     _identityService.Validate(updatedConfig.Photos.StorageUuid, updatedConfig.Photos.RelativePath);
@@ -165,6 +175,8 @@ namespace pi_admin_api.Services
             if (config.Photos == null)
                 throw new InvalidOperationException("Photo configuration is missing.");
 
+            ValidatePhotoCacheConfig(config.PhotoCache);
+
             var storages = new Dictionary<string, StorageConfigItem>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var storage in config.Storages)
@@ -204,6 +216,63 @@ namespace pi_admin_api.Services
                 throw new InvalidOperationException("Photo relative path contains invalid segments.");
 
             config.Photos.RelativePath = string.Join("/", segments);
+        }
+
+        private static void EnsurePhotoCacheConfigUnchanged(PhotoCacheConfig current, PhotoCacheConfig updated)
+        {
+            if (!string.Equals(current.StorageUuid, updated.StorageUuid, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(current.RelativePath, updated.RelativePath, StringComparison.Ordinal) ||
+                current.PreviewCacheMaxBytes != updated.PreviewCacheMaxBytes ||
+                current.MinimumFreeSpaceBytes != updated.MinimumFreeSpaceBytes ||
+                current.EvictionBufferBytes != updated.EvictionBufferBytes ||
+                current.EvictionBatchSize != updated.EvictionBatchSize)
+            {
+                throw new InvalidOperationException("Photo cache configuration changes require an API restart.");
+            }
+        }
+
+        private static void ValidatePhotoCacheConfig(PhotoCacheConfig config)
+        {
+            if (config == null)
+                throw new InvalidOperationException("Photo cache configuration is missing.");
+
+            if (string.IsNullOrWhiteSpace(config.StorageUuid))
+                throw new InvalidOperationException("Photo cache storage UUID is missing.");
+
+            config.StorageUuid = config.StorageUuid.Trim();
+
+            if (!System.Text.RegularExpressions.Regex.IsMatch(config.StorageUuid, @"^[a-zA-Z0-9-]+$"))
+                throw new InvalidOperationException("Invalid photo cache storage UUID.");
+
+            if (string.IsNullOrWhiteSpace(config.RelativePath))
+                throw new InvalidOperationException("Photo cache relative path is missing.");
+
+            var relativePath = config.RelativePath.Replace('\\', '/');
+
+            if (Path.IsPathRooted(relativePath) || relativePath.Contains(':') || relativePath.Contains('\0'))
+                throw new InvalidOperationException("Photo cache path must be relative.");
+
+            var segments = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+            if (segments.Length == 0 || segments.Any(segment => segment == ".." || segment == "." || string.IsNullOrWhiteSpace(segment)))
+                throw new InvalidOperationException("Photo cache relative path contains invalid segments.");
+
+            config.RelativePath = string.Join("/", segments);
+
+            if (config.PreviewCacheMaxBytes <= 0)
+                throw new InvalidOperationException("Preview cache maximum size must be positive.");
+
+            if (config.MinimumFreeSpaceBytes <= 0)
+                throw new InvalidOperationException("Minimum free cache space must be positive.");
+
+            if (config.EvictionBufferBytes < 0 || config.EvictionBufferBytes >= config.PreviewCacheMaxBytes)
+                throw new InvalidOperationException("Invalid preview cache eviction buffer.");
+
+            if (config.MinimumFreeSpaceBytes > long.MaxValue - config.EvictionBufferBytes)
+                throw new InvalidOperationException("Cache free space target is too large.");
+
+            if (config.EvictionBatchSize <= 0 || config.EvictionBatchSize > 1000)
+                throw new InvalidOperationException("Preview cache eviction batch size must be between 1 and 1000.");
         }
 
         private static T Clone<T>(T value)

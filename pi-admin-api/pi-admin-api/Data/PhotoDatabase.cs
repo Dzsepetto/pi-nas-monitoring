@@ -66,6 +66,7 @@ namespace pi_admin_api.Data
                     indexed_at text not null,
                     thumbnail_path text,
                     preview_path text,
+                    preview_size_bytes integer,
                     preview_last_accessed_at text
                 );
 
@@ -75,6 +76,9 @@ namespace pi_admin_api.Data
                     relative_path text not null,
                     registered_at text not null
                 );
+                create index if not exists idx_photos_preview_lru
+                    on photos(preview_last_accessed_at, id)
+                    where preview_path is not null;
 
                 create index if not exists idx_photos_taken_at
                 on photos (taken_at desc, id asc);
@@ -113,6 +117,7 @@ namespace pi_admin_api.Data
             command.ExecuteNonQuery();
 
             EnsurePhotoSyncStateSchema(connection);
+            EnsurePreviewSizeSchema(connection);
         }
 
         private static void EnsurePhotoSyncStateSchema(SqliteConnection connection)
@@ -147,6 +152,37 @@ namespace pi_admin_api.Data
                     add column full_scan_version integer not null default 0;
                     """;
 
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+    private static void EnsurePreviewSizeSchema(SqliteConnection connection)
+        {
+            using var transaction = connection.BeginTransaction();
+            using var command = connection.CreateCommand();
+
+            command.Transaction = transaction;
+            command.CommandText = "pragma table_info(photos);";
+
+            var columnExists = false;
+
+            using (var reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    if (string.Equals(reader.GetString(1), "preview_size_bytes", StringComparison.OrdinalIgnoreCase))
+                    {
+                        columnExists = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!columnExists)
+            {
+                command.CommandText = "alter table photos add column preview_size_bytes integer;";
                 command.ExecuteNonQuery();
             }
 

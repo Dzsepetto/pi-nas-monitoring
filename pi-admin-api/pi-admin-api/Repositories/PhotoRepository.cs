@@ -23,7 +23,11 @@ namespace pi_admin_api.Repositories
             indexed_at,
             thumbnail_path,
             preview_path,
-            preview_last_accessed_at
+            preview_last_accessed_at,
+            thumbnail_path,
+            preview_path,
+            preview_last_accessed_at,
+            preview_size_bytes
             """;
 
         private const string UpsertSql = """
@@ -40,7 +44,10 @@ namespace pi_admin_api.Repositories
                 indexed_at,
                 thumbnail_path,
                 preview_path,
-                preview_last_accessed_at
+                preview_last_accessed_at,
+                preview_path,
+                preview_last_accessed_at,
+                preview_size_bytes
             )
             values (
                 $id,
@@ -55,7 +62,10 @@ namespace pi_admin_api.Repositories
                 $indexedAt,
                 $thumbnailPath,
                 $previewPath,
-                $previewLastAccessedAt
+                $previewLastAccessedAt,
+                $previewPath,
+                $previewLastAccessedAt,
+                $previewSizeBytes
             )
             on conflict(id) do update set
                 file_name = excluded.file_name,
@@ -84,6 +94,15 @@ namespace pi_admin_api.Repositories
                       or photos.size_bytes != excluded.size_bytes
                     then excluded.preview_last_accessed_at
                     else coalesce(excluded.preview_last_accessed_at, photos.preview_last_accessed_at)
+                end,
+                preview_size_bytes = case
+                    when photos.last_modified != excluded.last_modified
+                      or photos.size_bytes != excluded.size_bytes
+                    then excluded.preview_size_bytes
+                    when excluded.preview_path is not null
+                      and excluded.preview_path is not photos.preview_path
+                    then excluded.preview_size_bytes
+                    else coalesce(excluded.preview_size_bytes, photos.preview_size_bytes)
                 end;
             """;
 
@@ -255,8 +274,11 @@ namespace pi_admin_api.Repositories
             return command.ExecuteNonQuery() > 0;
         }
 
-        public bool UpdatePreview(PhotoEntity expectedPhoto, string? previewPath, DateTime? lastAccessedAt)
+        public bool UpdatePreview(PhotoEntity expectedPhoto, string? previewPath, DateTime? lastAccessedAt, long? previewSizeBytes = null)
         {
+            if (previewSizeBytes.HasValue && previewSizeBytes.Value < 0)
+                throw new ArgumentOutOfRangeException(nameof(previewSizeBytes));
+
             using var connection = _database.CreateConnection();
             connection.Open();
 
@@ -266,12 +288,19 @@ namespace pi_admin_api.Repositories
                 update photos
                 set
                     preview_path = $previewPath,
-                    preview_last_accessed_at = $lastAccessedAt
+                    preview_last_accessed_at = $lastAccessedAt,
+                    preview_size_bytes = case
+                        when $previewPath is null then null
+                        when $previewSizeBytes is not null then $previewSizeBytes
+                        when preview_path = $previewPath then preview_size_bytes
+                        else null
+                    end
                 where id = $id
                     and relative_path = $relativePath
                     and last_modified = $lastModified
                     and size_bytes = $sizeBytes
-                    and indexed_at = $indexedAt;
+                    and indexed_at = $indexedAt
+                    and preview_path is $expectedPreviewPath;
                 """;
 
             command.Parameters.AddWithValue("$id", expectedPhoto.Id);
@@ -279,8 +308,10 @@ namespace pi_admin_api.Repositories
             command.Parameters.AddWithValue("$lastModified", FormatDate(expectedPhoto.LastModified));
             command.Parameters.AddWithValue("$sizeBytes", expectedPhoto.SizeBytes);
             command.Parameters.AddWithValue("$indexedAt", FormatDate(expectedPhoto.IndexedAt));
+            command.Parameters.AddWithValue("$expectedPreviewPath", (object?)expectedPhoto.PreviewPath ?? DBNull.Value);
             command.Parameters.AddWithValue("$previewPath", (object?)previewPath ?? DBNull.Value);
             command.Parameters.AddWithValue("$lastAccessedAt", previewPath != null && lastAccessedAt.HasValue ? (object)FormatDate(lastAccessedAt.Value) : DBNull.Value);
+            command.Parameters.AddWithValue("$previewSizeBytes", previewPath != null && previewSizeBytes.HasValue ? (object)previewSizeBytes.Value : DBNull.Value);
 
             return command.ExecuteNonQuery() > 0;
         }
@@ -344,6 +375,37 @@ namespace pi_admin_api.Repositories
 
             return photos;
         }
+        public long GetPreviewCacheSize()
+        {
+            using var connection = _database.CreateConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+
+            command.CommandText = """
+                select coalesce(sum(preview_size_bytes), 0)
+                from photos
+                where preview_path is not null;
+                """;
+
+            return Convert.ToInt64(command.ExecuteScalar());
+        }
+        public int GetPreviewsWithUnknownSizeCount()
+        {
+            using var connection = _database.CreateConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+
+            command.CommandText = """
+                select count(*)
+                from photos
+                where preview_path is not null
+                    and preview_size_bytes is null;
+                """;
+
+            return Convert.ToInt32(command.ExecuteScalar());
+        }
 
         private static void CreateUpsertParameters(SqliteCommand command)
         {
@@ -360,6 +422,7 @@ namespace pi_admin_api.Repositories
             command.Parameters.Add("$thumbnailPath", SqliteType.Text);
             command.Parameters.Add("$previewPath", SqliteType.Text);
             command.Parameters.Add("$previewLastAccessedAt", SqliteType.Text);
+            command.Parameters.Add("$previewSizeBytes", SqliteType.Integer);
         }
 
         private static void SetUpsertParameters(SqliteCommand command, PhotoEntity photo)
@@ -377,6 +440,7 @@ namespace pi_admin_api.Repositories
             command.Parameters["$thumbnailPath"].Value = (object?)photo.ThumbnailPath ?? DBNull.Value;
             command.Parameters["$previewPath"].Value = (object?)photo.PreviewPath ?? DBNull.Value;
             command.Parameters["$previewLastAccessedAt"].Value = photo.PreviewPath != null && photo.PreviewLastAccessedAt.HasValue ? (object)FormatDate(photo.PreviewLastAccessedAt.Value) : DBNull.Value;
+            command.Parameters["$previewSizeBytes"].Value = photo.PreviewPath != null && photo.PreviewSizeBytes.HasValue ? (object)photo.PreviewSizeBytes.Value : DBNull.Value;
         }
 
         private static PhotoEntity ReadPhoto(SqliteDataReader reader)
@@ -395,7 +459,8 @@ namespace pi_admin_api.Repositories
                 IndexedAt = ParseDate(reader.GetString(9)),
                 ThumbnailPath = reader.IsDBNull(10) ? null : reader.GetString(10),
                 PreviewPath = reader.IsDBNull(11) ? null : reader.GetString(11),
-                PreviewLastAccessedAt = reader.IsDBNull(12) ? null : ParseDate(reader.GetString(12))
+                PreviewLastAccessedAt = reader.IsDBNull(12) ? null : ParseDate(reader.GetString(12)),
+                PreviewSizeBytes = reader.IsDBNull(13) ? null : reader.GetInt64(13)
             };
         }
 

@@ -3,5 +3,6 @@
     public interface IPhotoThumbnailService
     {
         Task<string?> GetThumbnailAsync(string id, CancellationToken cancellationToken = default);
+        Task<FileStream?> OpenThumbnailAsync(string id, CancellationToken cancellationToken = default);
     }
 }

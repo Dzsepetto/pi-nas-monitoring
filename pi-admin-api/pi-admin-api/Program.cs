@@ -103,6 +103,8 @@ builder.Services.AddSingleton<IPhotoCacheCleanupService, PhotoCacheCleanupServic
 builder.Services.AddSingleton<IPhotoCacheGuard, PhotoCacheGuard>();
 builder.Services.AddSingleton<IPhotoSyncService, PhotoSyncService>();
 builder.Services.AddSingleton<IPhotoLibraryIdentityService, PhotoLibraryIdentityService>();
+builder.Services.AddSingleton<IPhotoPreviewCacheService, PhotoPreviewCacheService>();
+builder.Services.AddSingleton<IPhotoCacheStorageGuard, PhotoCacheStorageGuard>();
 
 
 builder.Services
@@ -145,15 +147,16 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 app.Services.GetRequiredService<INasConfigService>();
-
 try
 {
-    var photoDatabase =
-        app.Services.GetRequiredService<PhotoDatabase>();
+    var nasConfigService = app.Services.GetRequiredService<INasConfigService>();
+    var photoDatabase = app.Services.GetRequiredService<PhotoDatabase>();
 
     photoDatabase.Initialize();
 
-    var photoConfig = app.Services.GetRequiredService<INasConfigService>().GetPhotoConfig();
+    app.Logger.LogInformation("Photo database initialized successfully.");
+
+    var photoConfig = nasConfigService.GetPhotoConfig();
 
     if (photoConfig.Enabled)
     {
@@ -163,12 +166,14 @@ try
         app.Logger.LogInformation("Photo library identity validated successfully.");
     }
 
-    app.Logger.LogInformation(
-        "Photo database initialized successfully.");
+    var cacheStorageGuard = app.Services.GetRequiredService<IPhotoCacheStorageGuard>();
+    cacheStorageGuard.ValidateStorage();
+
+    app.Logger.LogInformation("Photo cache storage validated successfully: {CacheRoot}", cacheStorageGuard.CacheRoot);
 }
 catch (Exception ex)
 {
-    app.Logger.LogCritical(ex, "Failed to initialize photo database or validate photo library identity.");
+    app.Logger.LogCritical(ex, "Failed to initialize photo subsystem.");
     throw;
 }
 
