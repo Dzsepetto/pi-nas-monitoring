@@ -1,30 +1,52 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  ZoomIn,
-  Info
-} from 'lucide-react'
-import {
-  TransformWrapper,
-  TransformComponent
-} from 'react-zoom-pan-pinch'
+import { X, ChevronLeft, ChevronRight, Download, ZoomIn, Info} from 'lucide-react'
+import { TransformWrapper, TransformComponent} from 'react-zoom-pan-pinch'
+import { downloadPhoto } from '../../api/photoApi'
+
+import useAuthenticatedImage from '../../hooks/useAuthenticatedImage'
 
 import './style/photoViewer.css'
+
+const FILMSTRIP_RADIUS = 10
+
+function FilmstripThumbnail({ photo, index, active, selectedThumbnail, onSelect }) {
+    const { imageUrl } = useAuthenticatedImage(photo.id, 'thumbnail')
+
+    return (
+        <button
+            type="button"
+            ref={active ? selectedThumbnail : null}
+            className={`photo-filmstrip-item ${active ? 'active' : ''}`}
+            onClick={() => onSelect(index)}
+            aria-label={`Open photo ${index + 1}`}
+            aria-current={active}
+        >
+            {imageUrl && (
+                <img src={imageUrl} alt="" draggable={false} />
+            )}
+        </button>
+    )
+}
 
 function PhotoViewer({ photos, initialIndex, onClose }) {
   const [currentIndex, setCurrentIndex] = useState(initialIndex)
   const [showInfo, setShowInfo] = useState(false)
   const [isZoomed, setIsZoomed] = useState(false)
+  const [isDownloading, setIsDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState(null)
+
 
   const touchStart = useRef(null)
   const selectedThumbnail = useRef(null)
   const transformRef = useRef(null)
 
   const photo = photos[currentIndex]
+  const filmstripStart = Math.max(0, currentIndex - FILMSTRIP_RADIUS)
+  const filmstripEnd = Math.min(photos.length, currentIndex + FILMSTRIP_RADIUS + 1)
+  const filmstripPhotos = photos.slice(filmstripStart, filmstripEnd)
+
+  const { imageUrl, loading, error } = useAuthenticatedImage(photo?.id, 'preview')
 
   function previousPhoto() {
     setCurrentIndex((current) => Math.max(0, current - 1))
@@ -88,20 +110,6 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
     })
   }, [currentIndex])
 
-  useEffect(() => {
-    const nearbyPhotos = [
-      photos[currentIndex - 1],
-      photos[currentIndex + 1]
-    ]
-
-    nearbyPhotos.forEach((item) => {
-      if (!item) return
-
-      const image = new Image()
-      image.src = item.originalUrl || item.thumbnailUrl
-    })
-  }, [currentIndex, photos])
-
   function handleTouchStart(e) {
     if (e.touches.length !== 1 || isZoomed) {
       touchStart.current = null
@@ -154,15 +162,37 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
     }
   }
 
-  function downloadPhoto() {
-    const link = document.createElement('a')
+  async function handleDownload() {
+      if (!photo || isDownloading) return
 
-    link.href = photo.originalUrl || photo.thumbnailUrl
-    link.download = photo.fileName || `photo-${photo.id}.jpg`
+      setIsDownloading(true)
+      setDownloadError(null)
 
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
+      let objectUrl = null
+      let link = null
+
+      try {
+          const blob = await downloadPhoto(photo.id)
+
+          objectUrl = URL.createObjectURL(blob)
+          link = document.createElement('a')
+          link.href = objectUrl
+          link.download = photo.fileName || `photo-${photo.id}`
+
+          document.body.appendChild(link)
+          link.click()
+      } catch (error) {
+          console.error('Photo download failed:', error)
+          setDownloadError('Failed to download photo.')
+      } finally {
+          link?.remove()
+
+          if (objectUrl) {
+              setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+          }
+
+          setIsDownloading(false)
+      }
   }
 
   if (!photo) {
@@ -241,12 +271,18 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
             wrapperClass="photo-zoom-wrapper"
             contentClass="photo-zoom-content"
           >
-            <img
-              className="photo-viewer-image"
-              src={photo.originalUrl || photo.thumbnailUrl}
-              alt={photo.fileName || 'Photo'}
-              draggable={false}
-            />
+           {imageUrl ? (
+                <img
+                    className="photo-viewer-image"
+                    src={imageUrl}
+                    alt={photo.fileName || 'Photo'}
+                    draggable={false}
+                />
+            ) : (
+                <div>
+                    {error ? 'Failed to load photo.' : loading ? 'Loading photo...' : ''}
+                </div>
+            )}
           </TransformComponent>
         </TransformWrapper>
 
@@ -290,40 +326,32 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
         </div>
 
         <div className="photo-viewer-filmstrip">
-          {photos.map((item, index) => (
-            <button
-              type="button"
-              key={item.id}
-              ref={
-                index === currentIndex
-                  ? selectedThumbnail
-                  : null
-              }
-              className={`photo-filmstrip-item ${
-                index === currentIndex ? 'active' : ''
-              }`}
-              onClick={() => setCurrentIndex(index)}
-              aria-label={`Open photo ${index + 1}`}
-              aria-current={index === currentIndex}
-            >
-              <img
-                src={item.thumbnailUrl}
-                alt=""
-                loading="lazy"
-                draggable={false}
-              />
-            </button>
-          ))}
+            {filmstripPhotos.map((item, index) => (
+                <FilmstripThumbnail
+                    key={item.id}
+                    photo={item}
+                    index={filmstripStart + index}
+                    active={filmstripStart + index === currentIndex}
+                    selectedThumbnail={selectedThumbnail}
+                    onSelect={setCurrentIndex}
+                />
+            ))}
         </div>
-
+        {downloadError && (
+            <div role="alert">
+                {downloadError}
+            </div>
+        )}
         <div className="photo-viewer-toolbar">
           <button
-            type="button"
-            className="photo-viewer-button"
-            onClick={downloadPhoto}
-            aria-label="Download photo"
+              type="button"
+              className="photo-viewer-button"
+              onClick={handleDownload}
+              disabled={isDownloading}
+              aria-label={isDownloading ? 'Downloading photo' : 'Download photo'}
+              aria-busy={isDownloading}
           >
-            <Download size={24} />
+              <Download size={24} />
           </button>
 
           <button

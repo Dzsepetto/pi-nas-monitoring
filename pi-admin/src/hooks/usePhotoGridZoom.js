@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
+
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 
 const MIN_COLUMNS = 2
 const MAX_COLUMNS = 8
@@ -7,7 +8,7 @@ const STORAGE_KEY = 'pi-photos-grid-columns'
 function getDefaultColumns() {
     const saved = Number(localStorage.getItem(STORAGE_KEY))
 
-    if (saved >= MIN_COLUMNS && saved <= MAX_COLUMNS) {
+    if (Number.isInteger(saved) && saved >= MIN_COLUMNS && saved <= MAX_COLUMNS) {
         return saved
     }
 
@@ -24,8 +25,38 @@ function getDistance(touches) {
     return Math.hypot(dx, dy)
 }
 
+function findAnchor(container, x, y) {
+    const direct = document.elementFromPoint(x, y)?.closest('.photo-thumbnail')
+
+    if (direct && container.contains(direct)) {
+        return direct
+    }
+
+    let closest = null
+    let minDistance = Infinity
+
+    const thumbnails = container.querySelectorAll('.photo-thumbnail')
+
+    for (const element of thumbnails) {
+        const rect = element.getBoundingClientRect()
+
+        if (rect.bottom <= 0 || rect.top >= window.innerHeight) continue
+
+        const dx = Math.max(rect.left - x, 0, x - rect.right)
+        const dy = Math.max(rect.top - y, 0, y - rect.bottom)
+        const distance = dx * dx + dy * dy
+
+        if (distance < minDistance) {
+            minDistance = distance
+            closest = element
+        }
+    }
+
+    return closest
+}
+
 export default function usePhotoGridZoom() {
-    const [columns, setColumns] = useState(getDefaultColumns)
+    const [columns, setColumnsState] = useState(getDefaultColumns)
 
     const containerRef = useRef(null)
     const columnsRef = useRef(columns)
@@ -33,43 +64,67 @@ export default function usePhotoGridZoom() {
     const anchorRef = useRef(null)
     const lastWheelRef = useRef(0)
 
-    useEffect(() => {
+    const changeColumns = useCallback((value, x, y) => {
+        const container = containerRef.current
+        const next = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, value))
+
+        if (!container || next === columnsRef.current) return
+        if (anchorRef.current) return
+
+        const element = findAnchor(container, x, y)
+
+        if (element) {
+            const rect = element.getBoundingClientRect()
+
+            if (rect.height > 0) {
+                const ratioY = Math.max(0, Math.min(1, (y - rect.top) / rect.height))
+
+                anchorRef.current = {
+                    element,
+                    ratioY,
+                    viewportY: rect.top + rect.height * ratioY
+                }
+            }
+        }
+
+        columnsRef.current = next
+        setColumnsState(next)
+    }, [])
+
+    const setColumns = useCallback((value) => {
+        const next = typeof value === 'function' ? value(columnsRef.current) : value
+
+        changeColumns(next, window.innerWidth / 2, window.innerHeight / 2)
+    }, [changeColumns])
+
+    useLayoutEffect(() => {
         columnsRef.current = columns
-        localStorage.setItem(STORAGE_KEY, String(columns))
 
         const anchor = anchorRef.current
 
         if (anchor?.element?.isConnected) {
-            const newTop = anchor.element.getBoundingClientRect().top
+            const rect = anchor.element.getBoundingClientRect()
+            const newY = rect.top + rect.height * anchor.ratioY
+            const deltaY = newY - anchor.viewportY
 
-            window.scrollBy(0, newTop - anchor.top)
+            window.scrollBy({
+                top: deltaY,
+                left: 0,
+                behavior: 'instant'
+            })
         }
 
         anchorRef.current = null
     }, [columns])
 
     useEffect(() => {
+        localStorage.setItem(STORAGE_KEY, String(columns))
+    }, [columns])
+
+    useEffect(() => {
         const container = containerRef.current
 
         if (!container) return
-
-        const changeColumns = (value, x, y) => {
-            const next = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, value))
-
-            if (next === columnsRef.current) return
-
-            const element = document.elementFromPoint(x, y)?.closest('.photo-thumbnail')
-
-            if (element && container.contains(element)) {
-                anchorRef.current = {
-                    element,
-                    top: element.getBoundingClientRect().top
-                }
-            }
-
-            columnsRef.current = next
-            setColumns(next)
-        }
 
         const handleTouchStart = (event) => {
             if (event.touches.length !== 2) return
@@ -146,7 +201,7 @@ export default function usePhotoGridZoom() {
             container.removeEventListener('gesturestart', preventGesture)
             container.removeEventListener('gesturechange', preventGesture)
         }
-    }, [])
+    }, [changeColumns])
 
     return {
         containerRef,

@@ -4,6 +4,7 @@ import { getPhotos } from '../../api/photoApi'
 import PhotoThumbnail from '../../components/photos/PhotoThumbnail'
 import usePhotoGridZoom from '../../hooks/usePhotoGridZoom'
 import './style/photoLibraryPage.css'
+import PhotoViewer from '../../components/photos/PhotoViewer'
 
 const PAGE_SIZE = 100
 
@@ -19,12 +20,13 @@ function PhotoLibraryPage() {
     const [selectionMode, setSelectionMode] = useState(false)
     const [selectedPhotos, setSelectedPhotos] = useState([])
 
+    const [viewerIndex, setViewerIndex] = useState(null)
+
     const nextPageRef = useRef(1)
     const loadingRef = useRef(false)
     const hasMoreRef = useRef(true)
     const requestRef = useRef(null)
     const sentinelRef = useRef(null)
-
     
     const loadPhotos = useCallback(async () => {
         if (loadingRef.current || !hasMoreRef.current) {
@@ -154,7 +156,11 @@ function PhotoLibraryPage() {
             return
         }
 
-        console.log('Selected photo:', photo)
+        const index = photos.findIndex(item => item.id === photo.id)
+
+        if (index !== -1) {
+            setViewerIndex(index)
+        }
     }
 
     const selectAll = () => {
@@ -274,6 +280,13 @@ function PhotoLibraryPage() {
                         Download
                     </button>
                 </div>
+            )}
+            {viewerIndex !== null && (
+                <PhotoViewer
+                    photos={photos}
+                    initialIndex={viewerIndex}
+                    onClose={() => setViewerIndex(null)}
+                />
             )}
         </div>
     )
