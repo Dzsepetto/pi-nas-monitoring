@@ -43,6 +43,15 @@ namespace pi_admin_api.Services
             };
         }
 
+        public PhotoFolderPageDto GetFolders(string relativePath)
+        {
+            return _repository.GetFolders(relativePath);
+        }
+        public PhotoFolderPositionDto? GetFolderPosition(string relativePath, int pageSize)
+        {
+            return _repository.GetFolderPosition(relativePath, pageSize);
+        }
+
         public PhotoDto? GetPhoto(string id)
         {
             var entity = _repository.GetById(id);
@@ -161,6 +170,7 @@ namespace pi_admin_api.Services
                 return null;
             }
         }
+
 
         private static PhotoDto MapToDto(PhotoEntity entity)
         {

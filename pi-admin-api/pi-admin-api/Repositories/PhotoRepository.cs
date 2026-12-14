@@ -9,26 +9,22 @@ namespace pi_admin_api.Repositories
     public class PhotoRepository : IPhotoRepository
     {
         private readonly PhotoDatabase _database;
-
         private const string SelectColumns = """
-            id,
-            file_name,
-            relative_path,
-            content_type,
-            size_bytes,
-            width,
-            height,
-            taken_at,
-            last_modified,
-            indexed_at,
-            thumbnail_path,
-            preview_path,
-            preview_last_accessed_at,
-            thumbnail_path,
-            preview_path,
-            preview_last_accessed_at,
-            preview_size_bytes
-            """;
+                id,
+                file_name,
+                relative_path,
+                content_type,
+                size_bytes,
+                width,
+                height,
+                taken_at,
+                last_modified,
+                indexed_at,
+                thumbnail_path,
+                preview_path,
+                preview_last_accessed_at,
+                preview_size_bytes
+                """;
 
         private const string UpsertSql = """
             insert into photos (
@@ -45,8 +41,6 @@ namespace pi_admin_api.Repositories
                 thumbnail_path,
                 preview_path,
                 preview_last_accessed_at,
-                preview_path,
-                preview_last_accessed_at,
                 preview_size_bytes
             )
             values (
@@ -61,8 +55,6 @@ namespace pi_admin_api.Repositories
                 $lastModified,
                 $indexedAt,
                 $thumbnailPath,
-                $previewPath,
-                $previewLastAccessedAt,
                 $previewPath,
                 $previewLastAccessedAt,
                 $previewSizeBytes
@@ -166,12 +158,12 @@ namespace pi_admin_api.Repositories
             using var command = connection.CreateCommand();
 
             command.CommandText = $"""
-                select {SelectColumns}
-                from photos
-                order by taken_at desc, id asc
-                limit $limit
-                offset $offset;
-                """;
+                    select {SelectColumns}
+                    from photos
+                    order by relative_path desc, id asc
+                    limit $limit
+                    offset $offset;
+                    """;
 
             command.Parameters.AddWithValue("$limit", pageSize);
             command.Parameters.AddWithValue("$offset", offset);
@@ -186,6 +178,143 @@ namespace pi_admin_api.Repositories
             return photos;
         }
 
+        public PhotoFolderPageDto GetFolders(string relativePath)
+        {
+            var prefix = string.IsNullOrEmpty(relativePath) ? string.Empty : relativePath + "/";
+
+            var folders = new Dictionary<string, PhotoFolderDto>(StringComparer.Ordinal);
+
+            var directPhotoCount = 0;
+
+            using var connection = _database.CreateConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+
+            command.CommandText = """
+                select relative_path
+                from photos
+                where relative_path >= $prefix
+                  and ($prefix = '' or relative_path < $upperBound)
+                order by relative_path desc;
+                """;
+
+            command.Parameters.AddWithValue("$prefix", prefix);
+            command.Parameters.AddWithValue("$upperBound", prefix.Length == 0 ? string.Empty : prefix[..^1] + "0");
+
+            using var reader = command.ExecuteReader();
+
+            while (reader.Read())
+            {
+                var photoPath = reader.GetString(0);
+
+                if (!photoPath.StartsWith(prefix, StringComparison.Ordinal))
+                    continue;
+
+                var remainingPath = photoPath[prefix.Length..];
+
+                var separatorIndex = remainingPath.IndexOf('/');
+
+                if (separatorIndex < 0)
+                {
+                    directPhotoCount++;
+                    continue;
+                }
+
+                var folderName = remainingPath[..separatorIndex];
+
+                if (!folders.TryGetValue(folderName, out var folder))
+                {
+                    folder = new PhotoFolderDto
+                    {
+                        Name = folderName,
+                        RelativePath = prefix + folderName
+                    };
+
+                    folders.Add(folderName, folder);
+                }
+
+                folder.PhotoCount++;
+
+                var hasNestedFolder = remainingPath.IndexOf('/', separatorIndex + 1) >= 0;
+
+                if (hasNestedFolder)
+                    folder.HasSubfolders = true;
+                else
+                    folder.DirectPhotoCount++;
+            }
+
+            var parentSeparatorIndex = relativePath.LastIndexOf('/');
+
+            return new PhotoFolderPageDto
+            {
+                RelativePath = relativePath,
+                ParentPath = relativePath.Length == 0 ? null : parentSeparatorIndex < 0 ? string.Empty : relativePath[..parentSeparatorIndex],
+                DirectPhotoCount = directPhotoCount,
+                Folders = folders.Values.OrderByDescending(folder => folder.Name, StringComparer.Ordinal).ToList()
+            };
+        }
+        public PhotoFolderPositionDto? GetFolderPosition(string relativePath, int pageSize)
+        {
+            pageSize = Math.Clamp(pageSize, 1, 200);
+
+            var prefix = relativePath.Length == 0 ? string.Empty : relativePath + "/";
+            var upperBound = prefix.Length == 0 ? string.Empty : prefix[..^1] + "0";
+
+            using var connection = _database.CreateConnection();
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+
+            command.CommandText = """
+        with first_photo as (
+            select id, relative_path
+            from photos
+            where relative_path >= $prefix
+              and ($prefix = '' or relative_path < $upperBound)
+            order by relative_path desc, id asc
+            limit 1
+        )
+        select
+            first_photo.id,
+            (
+                select count(*)
+                from photos p
+                where p.relative_path > first_photo.relative_path
+                   or (p.relative_path = first_photo.relative_path and p.id < first_photo.id)
+            ),
+            (
+                select count(*)
+                from photos
+                where relative_path >= $prefix
+                  and ($prefix = '' or relative_path < $upperBound)
+            )
+        from first_photo;
+        """;
+
+            command.Parameters.AddWithValue("$prefix", prefix);
+            command.Parameters.AddWithValue("$upperBound", upperBound);
+
+            using var reader = command.ExecuteReader();
+
+            if (!reader.Read())
+                return null;
+
+            var firstPhotoId = reader.GetString(0);
+            var position = reader.GetInt32(1);
+            var photoCount = reader.GetInt32(2);
+
+            return new PhotoFolderPositionDto
+            {
+                RelativePath = relativePath,
+                FirstPhotoId = firstPhotoId,
+                Position = position,
+                Page = position / pageSize + 1,
+                PageSize = pageSize,
+                IndexInPage = position % pageSize,
+                PhotoCount = photoCount
+            };
+        }
         public int GetCount()
         {
             using var connection = _database.CreateConnection();

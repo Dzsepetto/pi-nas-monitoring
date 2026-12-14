@@ -81,11 +81,14 @@ namespace pi_admin_api.Data
                     where preview_path is not null;
 
                 create index if not exists idx_photos_taken_at
-                on photos (taken_at desc, id asc);
+                    on photos (taken_at desc, id asc);
 
                 create index if not exists idx_photos_preview_access
-                on photos (preview_last_accessed_at)
-                where preview_path is not null;
+                    on photos (preview_last_accessed_at)
+                    where preview_path is not null;
+
+                create index if not exists idx_photos_relative_path_order
+                    on photos (relative_path desc, id asc);
 
                 create table if not exists photo_pending_changes (
                     relative_path text not null primary key,

@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Outlet, Link } from 'react-router-dom'
-import { Menu, X, LogOut, LayoutDashboard } from 'lucide-react'
+import { Menu, X, LogOut, LayoutDashboard, RefreshCw, Folder, Images } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
-import { RefreshCw } from 'lucide-react'
 import { useAppUpdate } from '../hooks/useAppUpdate'
 import './style/photosLayoutStyle.css'
 
@@ -11,6 +10,7 @@ function PhotosLayout() {
     const [menuOpen, setMenuOpen] = useState(false)
     const [headerActions, setHeaderActions] = useState(null)
     const { frontendVersion, backendVersion, checking, updateAvailable, checkForUpdates } = useAppUpdate()
+    const [viewMode, setViewMode] = useState('gallery')
     const menuRef = useRef(null)
 
     useEffect(() => {
@@ -44,6 +44,29 @@ function PhotosLayout() {
                     Pi Photos
                 </Link>
 
+                <div className="photos-view-switch" role="group" aria-label="Photo library view">
+                    <button
+                        type="button"
+                        className={viewMode === 'folders' ? 'active' : ''}
+                        onClick={() => setViewMode('folders')}
+                        aria-pressed={viewMode === 'folders'}
+                        aria-label="Folder view"
+                    >
+                        <Folder size={18} />
+                        <span>Folders</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className={viewMode === 'gallery' ? 'active' : ''}
+                        onClick={() => setViewMode('gallery')}
+                        aria-pressed={viewMode === 'gallery'}
+                        aria-label="Gallery view"
+                    >
+                        <Images size={18} />
+                        <span>Gallery</span>
+                    </button>
+                </div>
                 <div className="photos-header-actions">
                     <div ref={setHeaderActions} className="photos-header-page-actions" />
 
@@ -113,7 +136,7 @@ function PhotosLayout() {
             </header>
 
             <section className="photos-content">
-                <Outlet context={{ headerActions }} />
+            <Outlet context={{ headerActions, viewMode, setViewMode }} />
             </section>
         </main>
     )

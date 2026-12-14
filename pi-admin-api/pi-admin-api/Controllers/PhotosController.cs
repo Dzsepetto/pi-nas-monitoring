@@ -41,6 +41,40 @@ namespace pi_admin_api.Controllers
             return Ok(ApiResponse<PhotoDto>.Ok(result));
         }
 
+        [HttpGet("folders")]
+        public ActionResult<ApiResponse<PhotoFolderPageDto>> GetFolders([FromQuery] string? path = null)
+        {
+            var relativePath = path ?? string.Empty;
+
+            if (relativePath.StartsWith('/') || relativePath.Contains('\\') || relativePath.Contains(':') || relativePath.Contains('\0'))
+                return BadRequest(ApiResponse<PhotoFolderPageDto>.Fail("INVALID_FOLDER_PATH", "Invalid folder path."));
+
+            if (relativePath.Length > 0 && relativePath.Split('/').Any(segment => string.IsNullOrWhiteSpace(segment) || segment == "." || segment == ".."))
+                return BadRequest(ApiResponse<PhotoFolderPageDto>.Fail("INVALID_FOLDER_PATH", "Invalid folder path."));
+
+            var result = _photoService.GetFolders(relativePath);
+
+            return Ok(ApiResponse<PhotoFolderPageDto>.Ok(result));
+        }
+        [HttpGet("position")]
+        public ActionResult<ApiResponse<PhotoFolderPositionDto>> GetFolderPosition([FromQuery] string? path = null, [FromQuery] int pageSize = 100)
+        {
+            var relativePath = path ?? string.Empty;
+
+            if (relativePath.StartsWith('/') || relativePath.Contains('\\') || relativePath.Contains(':') || relativePath.Contains('\0'))
+                return BadRequest(ApiResponse<PhotoFolderPositionDto>.Fail("INVALID_FOLDER_PATH", "Invalid folder path."));
+
+            if (relativePath.Length > 0 && relativePath.Split('/').Any(segment => string.IsNullOrWhiteSpace(segment) || segment == "." || segment == ".."))
+                return BadRequest(ApiResponse<PhotoFolderPositionDto>.Fail("INVALID_FOLDER_PATH", "Invalid folder path."));
+
+            var result = _photoService.GetFolderPosition(relativePath, pageSize);
+
+            if (result is null)
+                return NotFound(ApiResponse<PhotoFolderPositionDto>.Fail("FOLDER_NOT_FOUND", "The folder does not contain any photos."));
+
+            return Ok(ApiResponse<PhotoFolderPositionDto>.Ok(result));
+        }
+
         [HttpGet("{id}/thumbnail")]
         public async Task<IActionResult> GetThumbnail(string id, CancellationToken cancellationToken)
         {

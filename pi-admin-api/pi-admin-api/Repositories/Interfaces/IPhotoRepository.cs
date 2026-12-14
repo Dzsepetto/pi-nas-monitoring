@@ -9,6 +9,8 @@ namespace pi_admin_api.Repositories.Interfaces
         PhotoEntity? GetByRelativePath(string relativePath);
 
         List<PhotoEntity> GetPhotos(int page, int pageSize);
+        PhotoFolderPageDto GetFolders(string relativePath);
+        PhotoFolderPositionDto? GetFolderPosition(string relativePath, int pageSize);
 
         int GetCount();
 

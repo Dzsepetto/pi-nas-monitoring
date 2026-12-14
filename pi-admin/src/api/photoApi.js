@@ -54,3 +54,11 @@ export function getPhotoOriginal(id, signal) {
 export function downloadPhoto(id, signal) {
     return photoRequest(`/api/photos/${encodeURIComponent(id)}/download`, signal)
 }
+
+export function getPhotoFolders(path = '', signal) {
+    return apiRequest(`/api/photos/folders?path=${encodeURIComponent(path)}`, { signal })
+}
+
+export function getPhotoFolderPosition(path = '', pageSize = 100, signal) {
+    return apiRequest(`/api/photos/position?path=${encodeURIComponent(path)}&pageSize=${pageSize}`, { signal })
+}
