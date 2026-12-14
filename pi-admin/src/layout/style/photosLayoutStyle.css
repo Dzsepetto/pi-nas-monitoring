@@ -1,107 +1,306 @@
-.photos-app {
-  --photos-background: #ffffff;
-  --photos-surface: #f5f5f7;
-  --photos-text: #1d1d1f;
-  --photos-secondary: #86868b;
-  --photos-border: #e5e5ea;
-  --photos-accent: #007aff;
 
-  min-height: 100dvh;
-  width: 100%;
-  background: var(--photos-background);
-  color: var(--photos-text);
-  font-family: -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+.photos-app {
+    --photos-background: #ffffff;
+    --photos-surface: #f5f5f7;
+    --photos-text: #1d1d1f;
+    --photos-secondary: #86868b;
+    --photos-border: #e5e5ea;
+    --photos-accent: #007aff;
+
+    min-height: 100dvh;
+    width: 100%;
+    background: var(--photos-background);
+    color: var(--photos-text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .photos-app *,
 .photos-app *::before,
 .photos-app *::after {
-  box-sizing: border-box;
+    box-sizing: border-box;
 }
 
 .photos-header {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-
-  min-height: 64px;
-  padding: 12px 24px;
-  padding-top: max(12px, env(safe-area-inset-top));
-
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-
-  border-bottom: 1px solid var(--photos-border);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 64px;
+    padding: 10px 24px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--photos-border);
 }
 
 .photos-brand {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.8px;
-  color: var(--photos-text);
-  text-decoration: none;
+    flex-shrink: 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.8px;
+    color: var(--photos-text);
+    text-decoration: none;
+    white-space: nowrap;
 }
 
-.photos-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.photos-header-actions,
+.photos-header-page-actions,
+.photo-library-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
 }
 
-.photos-header-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-
-  padding: 9px 14px;
-  min-height: 40px;
-
-  border: none;
-  border-radius: 10px;
-
-  background: var(--photos-surface);
-  color: var(--photos-accent);
-
-  font: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
+.photos-header-page-actions:empty {
+    display: none;
 }
 
-.photos-header-button:hover {
-  opacity: 0.75;
+.photo-library-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: none;
+    border-radius: 12px;
+    background: var(--photos-surface);
+    color: var(--photos-accent);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s, opacity 0.15s;
+}
+
+.photo-library-actions button:hover:not(:disabled) {
+    background: var(--photos-border);
+}
+
+.photo-library-actions button:active {
+    opacity: 0.65;
+}
+
+.photo-library-actions button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.photo-library-actions .photo-upload-button {
+    background: var(--photos-accent);
+    color: #ffffff;
+}
+
+.photo-library-actions .photo-upload-button:hover:not(:disabled) {
+    background: #0068dc;
+}
+
+.photo-zoom-controls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--photos-surface);
+}
+
+.photo-zoom-controls button {
+    width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 9px;
+    background: transparent;
+}
+
+.photos-menu {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.photos-menu-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: none;
+    border-radius: 12px;
+    background: var(--photos-surface);
+    color: var(--photos-text);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.photos-menu-toggle:hover {
+    background: var(--photos-border);
+}
+
+.photos-dropdown {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+    z-index: 110;
+    width: 210px;
+    padding: 6px;
+    border: 1px solid var(--photos-border);
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+    animation: photos-menu-open 0.15s ease-out;
+}
+
+.photos-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--photos-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    text-align: left;
+    cursor: pointer;
+}
+
+.photos-dropdown-item:hover {
+    background: var(--photos-surface);
+}
+
+.photos-dropdown-divider {
+    height: 1px;
+    margin: 5px 8px;
+    background: var(--photos-border);
+}
+
+.photos-logout-button {
+    color: #dc2626;
+}
+
+.photos-logout-button:hover {
+    background: #fef2f2;
+}
+
+.photos-header button:focus-visible,
+.photos-header a:focus-visible {
+    outline: 2px solid var(--photos-accent);
+    outline-offset: 2px;
 }
 
 .photos-content {
-  width: 100%;
-  min-width: 0;
-  padding-bottom: env(safe-area-inset-bottom);
+    width: 100%;
+    min-width: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+@keyframes photos-menu-open {
+    from {
+        opacity: 0;
+        transform: translateY(-5px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (max-width: 768px) {
+    .photos-header {
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+
+    .photos-brand {
+        font-size: 20px;
+    }
+
+    .photos-header-actions,
+    .photos-header-page-actions,
+    .photo-library-actions {
+        gap: 6px;
+    }
+
+    .photo-library-actions button {
+        padding: 0 12px;
+        font-size: 13px;
+    }
+
+    .photo-zoom-controls button {
+        padding: 0;
+    }
 }
 
 @media (max-width: 600px) {
-  .photos-header {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
+    .photos-header {
+        min-height: 60px;
+        gap: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+    }
 
-  .photos-brand {
-    font-size: 20px;
-  }
+    .photos-brand {
+        font-size: 19px;
+    }
 
-  .photos-header-actions {
-    gap: 6px;
-  }
+    .photo-zoom-controls {
+        display: none;
+    }
 
-  .photos-header-button {
-    padding: 8px 10px;
-    font-size: 13px;
-  }
+    .photo-library-actions button {
+        min-height: 38px;
+        padding: 0 12px;
+    }
+
+    .photos-menu-toggle {
+        width: 38px;
+        height: 38px;
+    }
+
+    .photos-dropdown {
+        width: 190px;
+    }
+}
+
+@media (max-width: 380px) {
+    .photos-brand {
+        font-size: 17px;
+    }
+
+    .photo-library-actions .photo-upload-button span {
+        display: none;
+    }
+
+    .photo-library-actions .photo-upload-button {
+        width: 38px;
+        padding: 0;
+    }
+
+    .photos-header:has(.photo-library-actions button:first-of-type) {
+        flex-wrap: wrap;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .photos-dropdown {
+        animation: none;
+    }
+
+    .photos-menu-toggle,
+    .photo-library-actions button {
+        transition: none;
+    }
 }

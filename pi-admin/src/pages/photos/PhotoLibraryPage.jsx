@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Upload, Download, ImageOff, LoaderCircle, ZoomIn, ZoomOut } from 'lucide-react'
 import { getPhotos } from '../../api/photoApi'
+import { createPortal } from 'react-dom'
+import { useOutletContext } from 'react-router-dom'
 import PhotoThumbnail from '../../components/photos/PhotoThumbnail'
 import usePhotoGridZoom from '../../hooks/usePhotoGridZoom'
 import './style/photoLibraryPage.css'
@@ -10,7 +12,7 @@ const PAGE_SIZE = 100
 
 function PhotoLibraryPage() {
     const { containerRef, columns, setColumns } = usePhotoGridZoom()
-    
+    const { headerActions } = useOutletContext()
     const [photos, setPhotos] = useState([])
     const [totalCount, setTotalCount] = useState(0)
     const [hasMore, setHasMore] = useState(true)
@@ -169,56 +171,65 @@ function PhotoLibraryPage() {
 
     return (
        <div ref={containerRef} className="photo-library" style={{ '--photo-columns': columns }}>
-            <div className="photo-library-toolbar">
-                <div className="photo-library-heading">
-                    <h1>Library</h1>
-                    <p>{totalCount.toLocaleString('en-US')} photos</p>
-                </div>
+           <div className="photo-library-toolbar">
+    <div className="photo-library-heading">
+        <h1>Library</h1>
+        <p>{totalCount.toLocaleString('en-US')} photos</p>
+    </div>
+</div>
 
-                <div className="photo-library-actions">
-                  <div className="photo-zoom-controls">
-                <button
-                    type="button"
-                    onClick={() => setColumns(previous => Math.min(8, previous + 1))}
-                    disabled={columns === 8}
-                    aria-label="Zoom out"
-                >
-                    <ZoomOut size={19} />
+{headerActions && createPortal(
+    <div className="photo-library-actions">
+        <div className="photo-zoom-controls">
+            <button
+                type="button"
+                onClick={() => setColumns(previous => Math.min(8, previous + 1))}
+                disabled={columns === 8}
+                aria-label="Zoom out"
+            >
+                <ZoomOut size={19} />
+            </button>
+
+            <button
+                type="button"
+                onClick={() => setColumns(previous => Math.max(2, previous - 1))}
+                disabled={columns === 2}
+                aria-label="Zoom in"
+            >
+                <ZoomIn size={19} />
+            </button>
+        </div>
+
+        {selectionMode ? (
+            <>
+                <button type="button" onClick={selectAll}>
+                    Select loaded
+                </button>
+
+                <button type="button" onClick={toggleSelectionMode}>
+                    Cancel
+                </button>
+            </>
+        ) : (
+            <>
+                <button type="button" onClick={toggleSelectionMode}>
+                    Select
                 </button>
 
                 <button
                     type="button"
-                    onClick={() => setColumns(previous => Math.max(2, previous - 1))}
-                    disabled={columns === 2}
-                    aria-label="Zoom in"
+                    className="photo-upload-button"
+                    disabled
+                    aria-label="Upload photos"
                 >
-                    <ZoomIn size={19} />
+                    <Upload size={18} />
+                    <span>Upload</span>
                 </button>
-            </div>
-                    {selectionMode ? (
-                        <>
-                            <button type="button" onClick={selectAll}>
-                                Select loaded
-                            </button>
-
-                            <button type="button" onClick={toggleSelectionMode}>
-                                Cancel
-                            </button>
-                        </>
-                    ) : (
-                        <>
-                            <button type="button" onClick={toggleSelectionMode}>
-                                Select
-                            </button>
-
-                            <button type="button" className="photo-upload-button" disabled>
-                                <Upload size={18} />
-                                <span>Upload</span>
-                            </button>
-                        </>
-                    )}
-                </div>
-            </div>
+            </>
+        )}
+    </div>,
+    headerActions
+)}
 
             {groupedPhotos.map(group => (
                 <section className="photo-group" key={group.key}>

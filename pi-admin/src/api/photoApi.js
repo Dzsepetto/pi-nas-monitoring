@@ -1,5 +1,5 @@
 import { apiRequest } from './apiClient'
-import { getToken } from '../utils/authStorage'
+import { getToken, isTokenValid, invalidateToken } from '../utils/authStorage'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
@@ -14,6 +14,11 @@ export function getPhoto(id) {
 async function photoRequest(path, signal) {
     const token = getToken()
 
+    if (!isTokenValid(token)) {
+        invalidateToken(token)
+        throw new Error('Authentication required.')
+    }
+
     const response = await fetch(`${API_BASE_URL}${path}`, {
         method: 'GET',
         headers: {
@@ -21,6 +26,11 @@ async function photoRequest(path, signal) {
         },
         signal
     })
+
+    if (response.status === 401) {
+        invalidateToken(token)
+        throw new Error('Session expired. Please log in again.')
+    }
 
     if (!response.ok) {
         throw new Error(`Photo API error (${response.status}).`)

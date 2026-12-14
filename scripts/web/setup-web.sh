@@ -33,16 +33,34 @@ server {
     root $TARGET_DIR;
     index index.html;
 
+    location = /sw.js {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files \$uri =404;
+    }
+
+    location = /version.json {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files \$uri =404;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache, must-revalidate" always;
+    }
+
     location / {
         try_files \$uri \$uri/ /index.html;
     }
 
     location /api/ {
-        proxy_pass $BACKEND_URL;
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-    }
+    proxy_pass $BACKEND_URL;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+
+    proxy_connect_timeout 10s;
+    proxy_send_timeout 300s;
+    proxy_read_timeout 300s;
+}
 }
 EOF
 
