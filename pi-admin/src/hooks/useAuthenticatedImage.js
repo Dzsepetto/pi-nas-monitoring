@@ -1,13 +1,34 @@
-import { useEffect, useState } from 'react'
-import { getPhotoThumbnail, getPhotoPreview, getPhotoOriginal } from '../api/photoApi'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { getPhotoPreview, getPhotoOriginal } from '../api/photoApi'
+import { getCachedThumbnail } from '../utils/photoImageCache'
+import { getToken } from '../utils/authStorage'
 
 const imageLoaders = {
-    thumbnail: getPhotoThumbnail,
+    thumbnail: getCachedThumbnail,
     preview: getPhotoPreview,
     original: getPhotoOriginal
 }
 
-export default function useAuthenticatedImage(id, type = 'thumbnail', enabled = true) {
+function subscribeToAuth(callback) {
+    window.addEventListener('auth-changed', callback)
+    window.addEventListener('storage', callback)
+
+    return () => {
+        window.removeEventListener('auth-changed', callback)
+        window.removeEventListener('storage', callback)
+    }
+}
+
+export default function useAuthenticatedImage(
+    id,
+    type = 'thumbnail',
+    enabled = true
+) {
+    const token = useSyncExternalStore(
+        subscribeToAuth,
+        getToken
+    )
+
     const [image, setImage] = useState(null)
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState(null)
@@ -17,11 +38,12 @@ export default function useAuthenticatedImage(id, type = 'thumbnail', enabled = 
         setError(null)
         setLoading(false)
 
-        if (!id || !enabled) {
+        if (!id || !enabled || !token) {
             return
         }
 
         const controller = new AbortController()
+
         let objectUrl = null
 
         const loadImage = async () => {
@@ -34,16 +56,28 @@ export default function useAuthenticatedImage(id, type = 'thumbnail', enabled = 
                     throw new Error('Invalid image type')
                 }
 
-                const blob = await loader(id, controller.signal)
+                const blob = await loader(
+                    id,
+                    controller.signal
+                )
 
                 if (controller.signal.aborted) {
                     return
                 }
 
                 objectUrl = URL.createObjectURL(blob)
-                setImage({ id, type, url: objectUrl })
+
+                setImage({
+                    id,
+                    type,
+                    token,
+                    url: objectUrl
+                })
             } catch (err) {
-                if (!controller.signal.aborted) {
+                if (
+                    !controller.signal.aborted &&
+                    err.name !== 'AbortError'
+                ) {
                     setError(err)
                 }
             } finally {
@@ -62,9 +96,20 @@ export default function useAuthenticatedImage(id, type = 'thumbnail', enabled = 
                 URL.revokeObjectURL(objectUrl)
             }
         }
-    }, [id, type, enabled])
+    }, [id, type, enabled, token])
 
-    const imageUrl = enabled && image?.id === id && image?.type === type ? image.url : null
+    const imageUrl =
+        enabled &&
+        token &&
+        image?.id === id &&
+        image?.type === type &&
+        image?.token === token
+            ? image.url
+            : null
 
-    return { imageUrl, loading, error }
+    return {
+        imageUrl,
+        loading,
+        error
+    }
 }

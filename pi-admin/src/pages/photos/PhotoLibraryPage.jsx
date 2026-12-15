@@ -3,18 +3,14 @@ import { Upload, Download, ImageOff, LoaderCircle, ZoomIn, ZoomOut } from 'lucid
 import { getPhotos, getPhotoFolderPosition } from '../../api/photoApi'
 import { createPortal } from 'react-dom'
 import { useOutletContext } from 'react-router-dom'
-import PhotoThumbnail from '../../components/photos/PhotoThumbnail'
+import VirtualPhotoGrid from '../../components/photos/VirtualPhotoGrid'
 import usePhotoGridZoom from '../../hooks/usePhotoGridZoom'
 import PhotoViewer from '../../components/photos/PhotoViewer'
 import PhotoFolderView from '../../components/photos/PhotoFolderView'
 import './style/photoLibraryPage.css'
-
 const PAGE_SIZE = 100
-
 function PhotoLibraryPage() {
-    const { containerRef, columns, setColumns } = usePhotoGridZoom()
     const { headerActions, viewMode, setViewMode } = useOutletContext()
-
     const [folderPath, setFolderPath] = useState('')
     const [photos, setPhotos] = useState([])
     const [totalCount, setTotalCount] = useState(0)
@@ -24,22 +20,37 @@ function PhotoLibraryPage() {
     const [loadingPrevious, setLoadingPrevious] = useState(false)
     const [jumping, setJumping] = useState(false)
     const [error, setError] = useState(null)
-
     const [selectionMode, setSelectionMode] = useState(false)
     const [selectedPhotos, setSelectedPhotos] = useState([])
     const [viewerPhotoId, setViewerPhotoId] = useState(null)
-
+    const virtualGridRef = useRef(null)
+    const [gridLayoutVersion, setGridLayoutVersion] = useState(0)
+    const handleGridLayoutReady = useCallback(() => {
+        setGridLayoutVersion(previous => previous + 1)
+    }, [])
+    const {
+        containerRef,
+        columns,
+        setColumns,
+        isZooming,
+        isGestureActive
+    } = usePhotoGridZoom(
+        viewMode === 'gallery' &&
+        viewerPhotoId === null &&
+        !jumping &&
+        !loading &&
+        !loadingPrevious,
+        virtualGridRef
+    )
     const nextPageRef = useRef(1)
     const previousPageRef = useRef(0)
     const loadingRef = useRef(false)
     const previousLoadingRef = useRef(false)
     const jumpingRef = useRef(false)
     const hasMoreRef = useRef(true)
-
     const requestRef = useRef(null)
     const previousRequestRef = useRef(null)
     const jumpRequestRef = useRef(null)
-
     const sentinelRef = useRef(null)
     const previousSentinelRef = useRef(null)
     const scrollTargetRef = useRef(null)
@@ -47,37 +58,27 @@ function PhotoLibraryPage() {
     const retryActionRef = useRef(null)
 
     const loadPhotos = useCallback(async () => {
-        if (loadingRef.current || !hasMoreRef.current || jumpingRef.current || previousLoadingRef.current) {
+        if (isGestureActive() || loadingRef.current || !hasMoreRef.current || jumpingRef.current || previousLoadingRef.current) {
             return
         }
-
         const controller = new AbortController()
-
         requestRef.current = controller
         loadingRef.current = true
-
         setLoading(true)
         setError(null)
-
         try {
             const data = await getPhotos(nextPageRef.current, PAGE_SIZE, controller.signal)
-
             if (controller.signal.aborted) return
-
             if (!data || !Array.isArray(data.photos)) {
                 throw new Error('Invalid photo API response.')
             }
-
             setPhotos(previous => {
                 const existingIds = new Set(previous.map(photo => photo.id))
                 const newPhotos = data.photos.filter(photo => !existingIds.has(photo.id))
-
                 return [...previous, ...newPhotos]
             })
-
             setTotalCount(data.totalCount)
             setHasMore(data.hasMore)
-
             hasMoreRef.current = data.hasMore
             nextPageRef.current++
         } catch (err) {
@@ -93,54 +94,31 @@ function PhotoLibraryPage() {
                 setLoading(false)
             }
         }
-    }, [])
+    }, [isGestureActive])
 
     const loadPreviousPhotos = useCallback(async () => {
-        if (previousLoadingRef.current || loadingRef.current || jumpingRef.current || previousPageRef.current < 1) {
+        if (isGestureActive() || previousLoadingRef.current || loadingRef.current || jumpingRef.current || previousPageRef.current < 1) {
             return
         }
-
         const controller = new AbortController()
-
         previousRequestRef.current = controller
         previousLoadingRef.current = true
-
         setLoadingPrevious(true)
         setError(null)
-
         try {
             const data = await getPhotos(previousPageRef.current, PAGE_SIZE, controller.signal)
-
             if (controller.signal.aborted) return
-
             if (!data || !Array.isArray(data.photos)) {
                 throw new Error('Invalid photo API response.')
             }
-
-            const elements = Array.from(containerRef.current?.querySelectorAll('[data-photo-id]') || [])
-            const headerBottom = document.querySelector('.photos-header')?.getBoundingClientRect().bottom || 0
-
-            const anchor = elements.find(element => {
-                const rect = element.getBoundingClientRect()
-                return rect.bottom > headerBottom && rect.top < window.innerHeight
-            }) || elements[0]
-
-            if (anchor) {
-                scrollAnchorRef.current = {
-                    id: anchor.dataset.photoId,
-                    top: anchor.getBoundingClientRect().top
-                }
-            }
-
+            scrollAnchorRef.current =
+                virtualGridRef.current?.getVisibleAnchor() ?? null
             setPhotos(previous => {
                 const existingIds = new Set(previous.map(photo => photo.id))
                 const newPhotos = data.photos.filter(photo => !existingIds.has(photo.id))
-
                 return [...newPhotos, ...previous]
             })
-
             previousPageRef.current--
-
             setHasPrevious(previousPageRef.current > 0)
             setTotalCount(data.totalCount)
         } catch (err) {
@@ -156,27 +134,21 @@ function PhotoLibraryPage() {
                 setLoadingPrevious(false)
             }
         }
-    }, [containerRef])
+    }, [isGestureActive])
 
     const handleOpenFolderGallery = async (path) => {
         jumpRequestRef.current?.abort()
         requestRef.current?.abort()
         previousRequestRef.current?.abort()
-
         requestRef.current = null
         previousRequestRef.current = null
-
         loadingRef.current = false
         previousLoadingRef.current = false
-
         scrollAnchorRef.current = null
         scrollTargetRef.current = null
-
         const controller = new AbortController()
-
         jumpRequestRef.current = controller
         jumpingRef.current = true
-
         setJumping(true)
         setLoading(true)
         setLoadingPrevious(false)
@@ -184,43 +156,31 @@ function PhotoLibraryPage() {
         setSelectionMode(false)
         setSelectedPhotos([])
         setViewerPhotoId(null)
-
         setHasPrevious(false)
         setHasMore(false)
         setPhotos([])
         setViewMode('gallery')
-
         hasMoreRef.current = false
         previousPageRef.current = 0
-
         try {
             const position = await getPhotoFolderPosition(path, PAGE_SIZE, controller.signal)
-
             if (controller.signal.aborted) return
-
             if (!position || !Number.isInteger(position.page) || position.page < 1 || !position.firstPhotoId) {
                 throw new Error('Invalid folder position response.')
             }
-
             const data = await getPhotos(position.page, PAGE_SIZE, controller.signal)
-
             if (controller.signal.aborted) return
-
             if (!data || !Array.isArray(data.photos)) {
                 throw new Error('Invalid photo API response.')
             }
-
             const targetPhoto = data.photos.find(photo => photo.id === position.firstPhotoId)
-
             if (!targetPhoto) {
                 throw new Error('Target photo not found on the requested page.')
             }
-
             nextPageRef.current = position.page + 1
             previousPageRef.current = position.page - 1
             hasMoreRef.current = data.hasMore
             scrollTargetRef.current = position.firstPhotoId
-
             setTotalCount(data.totalCount)
             setHasMore(data.hasMore)
             setHasPrevious(position.page > 1)
@@ -235,7 +195,6 @@ function PhotoLibraryPage() {
             if (jumpRequestRef.current === controller) {
                 jumpRequestRef.current = null
                 jumpingRef.current = false
-
                 setJumping(false)
                 setLoading(false)
             }
@@ -244,20 +203,16 @@ function PhotoLibraryPage() {
 
     useEffect(() => {
         loadPhotos()
-
         return () => {
             const controller = requestRef.current
             const previousController = previousRequestRef.current
             const jumpController = jumpRequestRef.current
-
             requestRef.current = null
             previousRequestRef.current = null
             jumpRequestRef.current = null
-
             loadingRef.current = false
             previousLoadingRef.current = false
             jumpingRef.current = false
-
             controller?.abort()
             previousController?.abort()
             jumpController?.abort()
@@ -266,11 +221,19 @@ function PhotoLibraryPage() {
 
     useEffect(() => {
         const sentinel = sentinelRef.current
-
-        if (viewMode !== 'gallery' || !sentinel || !hasMore || loading || loadingPrevious || jumping || error || viewerPhotoId !== null) {
+        if (
+            viewMode !== 'gallery' ||
+            !sentinel ||
+            !hasMore ||
+            loading ||
+            loadingPrevious ||
+            jumping ||
+            error ||
+            isZooming ||
+            viewerPhotoId !== null
+        ) {
             return
         }
-
         const observer = new IntersectionObserver(([entry]) => {
             if (entry.isIntersecting) {
                 loadPhotos()
@@ -280,19 +243,35 @@ function PhotoLibraryPage() {
             rootMargin: '600px',
             threshold: 0
         })
-
         observer.observe(sentinel)
-
         return () => observer.disconnect()
-    }, [hasMore, loading, loadingPrevious, jumping, error, loadPhotos, viewMode, viewerPhotoId])
+    }, [
+        hasMore,
+        loading,
+        loadingPrevious,
+        jumping,
+        error,
+        loadPhotos,
+        viewMode,
+        viewerPhotoId,
+        isZooming
+    ])
 
     useEffect(() => {
         const sentinel = previousSentinelRef.current
-
-        if (viewMode !== 'gallery' || !sentinel || !hasPrevious || loading || loadingPrevious || jumping || error || viewerPhotoId !== null) {
+        if (
+            viewMode !== 'gallery' ||
+            !sentinel ||
+            !hasPrevious ||
+            loading ||
+            loadingPrevious ||
+            jumping ||
+            error ||
+            isZooming ||
+            viewerPhotoId !== null
+        ) {
             return
         }
-
         const observer = new IntersectionObserver(([entry]) => {
             if (entry.isIntersecting) {
                 loadPreviousPhotos()
@@ -302,25 +281,29 @@ function PhotoLibraryPage() {
             rootMargin: '600px',
             threshold: 0
         })
-
         observer.observe(sentinel)
-
         return () => observer.disconnect()
-    }, [viewMode, hasPrevious, loading, loadingPrevious, jumping, error, loadPreviousPhotos, viewerPhotoId])
+    }, [
+        viewMode,
+        hasPrevious,
+        loading,
+        loadingPrevious,
+        jumping,
+        error,
+        loadPreviousPhotos,
+        viewerPhotoId,
+        isZooming
+    ])
 
     const groupedPhotos = useMemo(() => {
         const groups = []
-
         photos.forEach(photo => {
             const relativePath = photo.relativePath.replace(/\\/g, '/')
             const segments = relativePath.split('/')
-
             segments.pop()
-
             const path = segments.join('/')
             const label = segments.length > 0 ? segments.join(' / ') : 'Library'
             const lastGroup = groups.at(-1)
-
             if (lastGroup && lastGroup.path === path) {
                 lastGroup.photos.push(photo)
             } else {
@@ -332,7 +315,6 @@ function PhotoLibraryPage() {
                 })
             }
         })
-
         return groups
     }, [photos])
 
@@ -340,52 +322,64 @@ function PhotoLibraryPage() {
 
     const viewerIndex = useMemo(() => {
         if (viewerPhotoId === null) return -1
-
         return photos.findIndex(photo => photo.id === viewerPhotoId)
     }, [photos, viewerPhotoId])
 
     useLayoutEffect(() => {
-        if (viewMode !== 'gallery' || jumping) return
-
-        const elements = Array.from(containerRef.current?.querySelectorAll('[data-photo-id]') || [])
-
-        if (scrollTargetRef.current !== null) {
-            const target = elements.find(element => element.dataset.photoId === String(scrollTargetRef.current))
-
-            if (target) {
-                const headerHeight = document.querySelector('.photos-header')?.getBoundingClientRect().bottom || 0
-                const top = target.getBoundingClientRect().top + window.scrollY - headerHeight - 16
-
-                window.scrollTo({ top: Math.max(0, top), behavior: 'instant' })
-
-                scrollTargetRef.current = null
-            }
-
+        if (
+            viewMode !== 'gallery' ||
+            jumping ||
+            !virtualGridRef.current?.isReady()
+        ) {
             return
         }
-
+        const grid = virtualGridRef.current
+        if (scrollTargetRef.current !== null) {
+            const rect = grid.getPhotoRect(scrollTargetRef.current)
+            if (rect) {
+                const headerHeight =
+                    document.querySelector('.photos-header')
+                        ?.getBoundingClientRect().bottom || 0
+                const top =
+                    rect.top +
+                    window.scrollY -
+                    headerHeight -
+                    16
+                window.scrollTo({
+                    top: Math.max(0, top),
+                    behavior: 'instant'
+                })
+                scrollTargetRef.current = null
+                grid.refresh()
+            }
+            return
+        }
         if (scrollAnchorRef.current) {
             const anchor = scrollAnchorRef.current
-            const target = elements.find(element => element.dataset.photoId === anchor.id)
-
-            if (target) {
-                const difference = target.getBoundingClientRect().top - anchor.top
-
-                window.scrollBy({ top: difference, behavior: 'instant' })
+            const rect = grid.getPhotoRect(anchor.id)
+            if (rect) {
+                const difference = rect.top - anchor.top
+                window.scrollBy({
+                    top: difference,
+                    behavior: 'instant'
+                })
+                scrollAnchorRef.current = null
+                grid.refresh()
             }
-
-            scrollAnchorRef.current = null
         }
-    }, [photos, viewMode, jumping, containerRef])
+    }, [
+        photos,
+        viewMode,
+        jumping,
+        gridLayoutVersion
+    ])
 
     useEffect(() => {
         if (viewMode === 'folders') {
             setSelectionMode(false)
             setSelectedPhotos([])
             setViewerPhotoId(null)
-
             scrollAnchorRef.current = null
-
             window.scrollTo({ top: 0, behavior: 'instant' })
         }
     }, [viewMode])
@@ -401,10 +395,8 @@ function PhotoLibraryPage() {
                 ? previous.filter(id => id !== photo.id)
                 : [...previous, photo.id]
             )
-
             return
         }
-
         setViewerPhotoId(photo.id)
     }
 
@@ -414,7 +406,6 @@ function PhotoLibraryPage() {
 
     const handleFolderPathChange = (path) => {
         setFolderPath(path)
-
         window.scrollTo({ top: 0, behavior: 'instant' })
     }
 
@@ -437,14 +428,13 @@ function PhotoLibraryPage() {
     }
 
     return (
-        <div ref={containerRef} className="photo-library" style={{ '--photo-columns': columns }}>
+        <div ref={containerRef} className={`photo-library ${isZooming ? 'is-zooming' : ''}`} style={{ '--photo-columns': columns }}>
             <div className="photo-library-toolbar">
                 <div className="photo-library-heading">
                     <h1>Library</h1>
                     <p>{totalCount.toLocaleString('en-US')} photos</p>
                 </div>
             </div>
-
             {headerActions && createPortal(
                 <div className="photo-library-actions">
                     <div className="photo-zoom-controls">
@@ -456,7 +446,6 @@ function PhotoLibraryPage() {
                         >
                             <ZoomOut size={19} />
                         </button>
-
                         <button
                             type="button"
                             onClick={() => setColumns(previous => Math.max(2, previous - 1))}
@@ -466,13 +455,11 @@ function PhotoLibraryPage() {
                             <ZoomIn size={19} />
                         </button>
                     </div>
-
                     {selectionMode ? (
                         <>
                             <button type="button" onClick={selectAll}>
                                 Select loaded
                             </button>
-
                             <button type="button" onClick={toggleSelectionMode}>
                                 Cancel
                             </button>
@@ -482,7 +469,6 @@ function PhotoLibraryPage() {
                             <button type="button" onClick={toggleSelectionMode} disabled={jumping}>
                                 Select
                             </button>
-
                             <button
                                 type="button"
                                 className="photo-upload-button"
@@ -497,30 +483,18 @@ function PhotoLibraryPage() {
                 </div>,
                 headerActions
             )}
-
             {hasPrevious && (
                 <div ref={previousSentinelRef} className="photo-load-sentinel" />
             )}
-
-            {groupedPhotos.map(group => (
-                <section className="photo-group" key={group.key}>
-                    <h2>{group.label}</h2>
-
-                    <div className="photo-grid">
-                        {group.photos.map(photo => (
-                            <div key={photo.id} data-photo-id={photo.id} style={{ minWidth: 0 }}>
-                                <PhotoThumbnail
-                                    photo={photo}
-                                    selected={selectedIds.has(photo.id)}
-                                    selectionMode={selectionMode}
-                                    onClick={() => handlePhotoClick(photo)}
-                                />
-                            </div>
-                        ))}
-                    </div>
-                </section>
-            ))}
-
+            <VirtualPhotoGrid
+                ref={virtualGridRef}
+                groups={groupedPhotos}
+                columns={columns}
+                selectedIds={selectedIds}
+                selectionMode={selectionMode}
+                onPhotoClick={handlePhotoClick}
+                onLayoutReady={handleGridLayoutReady}
+            />
             {!loading && !jumping && !error && photos.length === 0 && (
                 <div className="photo-library-empty">
                     <ImageOff size={40} />
@@ -528,17 +502,14 @@ function PhotoLibraryPage() {
                     <p>Your photo library is empty.</p>
                 </div>
             )}
-
             {error && (
                 <div className="photo-library-error">
                     <p>{error}</p>
-
                     <button type="button" onClick={handleRetry}>
                         Try again
                     </button>
                 </div>
             )}
-
             {(loading || loadingPrevious || jumping) && (
                 <div className="photo-library-loading">
                     <LoaderCircle size={24} className="photo-loading-spinner" />
@@ -551,28 +522,23 @@ function PhotoLibraryPage() {
                     </span>
                 </div>
             )}
-
             {hasMore && (
                 <div ref={sentinelRef} className="photo-load-sentinel" />
             )}
-
             {photos.length > 0 && (
                 <div className="photo-library-progress">
                     {photos.length.toLocaleString('en-US')} / {totalCount.toLocaleString('en-US')} photos loaded
                 </div>
             )}
-
             {selectionMode && (
                 <div className="photo-selection-toolbar">
                     <span>{selectedPhotos.length} selected</span>
-
                     <button type="button" disabled>
                         <Download size={18} />
                         Download
                     </button>
                 </div>
             )}
-
             {viewerIndex !== -1 && (
                 <PhotoViewer
                     key={viewerPhotoId}
@@ -584,5 +550,4 @@ function PhotoLibraryPage() {
         </div>
     )
 }
-
 export default PhotoLibraryPage
