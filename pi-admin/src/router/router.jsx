@@ -13,6 +13,7 @@ import StorageDetailPage from '../pages/StorageDetailPage'
 import SettingsPage from '../pages/SettingsPage'
 
 import PhotoLibraryPage from '../pages/photos/PhotoLibraryPage'
+import PhotoSyncPage from '../pages/PhotoSyncPage'
 
 export const router = createBrowserRouter([
   {
@@ -45,6 +46,10 @@ export const router = createBrowserRouter([
             path: '/storage/:uuid',
             element: <StorageDetailPage />
           },
+          {
+    path: '/photo-sync',
+    element: <PhotoSyncPage />
+},
           {
             path: '/settings',
             element: <SettingsPage />

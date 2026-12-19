@@ -1,0 +1,121 @@
+.photo-sync-page {
+    max-width: 1200px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 32px;
+    color: var(--text-color);
+}
+
+.photo-sync-page h1 {
+    margin: 0 0 20px;
+}
+
+.sync-card {
+    padding: 20px;
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    min-width: 0;
+}
+
+.sync-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.sync-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--primary-color);
+    color: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.sync-actions button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.sync-actions .sync-cancel {
+    background: #b91c1c;
+}
+
+.sync-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.photo-sync-page progress {
+    display: block;
+    width: 100%;
+    height: 12px;
+    accent-color: var(--primary-color);
+}
+
+.sync-muted, .sync-stat span {
+    font-size: 14px;
+    color: var(--text-secondary);
+}
+
+.sync-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+    gap: 12px;
+    margin: 16px 0;
+}
+
+.sync-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sync-stat strong {
+    font-size: 28px;
+}
+
+.sync-history h2 {
+    margin: 0 0 12px;
+    font-size: 20px;
+}
+
+.sync-history p {
+    margin: 6px 0;
+}
+
+.sync-warning, .sync-error, .sync-current-file {
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+
+.sync-warning { color: #fbbf24; }
+.sync-error { color: #fca5a5; }
+.sync-current-file { color: var(--text-secondary); }
+
+.sync-spinner {
+    animation: sync-spin 1s linear infinite;
+}
+
+@keyframes sync-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 700px) {
+    .photo-sync-page { padding: 16px; }
+    .sync-card { padding: 16px; }
+    .sync-actions button { flex: 1 1 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sync-spinner { animation: none; }
+}

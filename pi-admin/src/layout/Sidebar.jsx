@@ -40,6 +40,9 @@ function Sidebar() {
           <NavLink to="/storage" onClick={closeMenu}>
             {t('layout.storage')}
           </NavLink>
+          <NavLink to="/photo-sync" onClick={closeMenu}>
+            {t('layout.photoSync', { defaultValue: 'Photo Sync' })}
+          </NavLink>
         </nav>
 
         <div className="sidebar-footer">
