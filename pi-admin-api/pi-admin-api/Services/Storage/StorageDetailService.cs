@@ -23,10 +23,7 @@ public sealed class StorageDetailService
 
         foreach (var drive in summaries)
         {
-            var disk = diagnostics.Data?.Disks?.FirstOrDefault(x =>
-                drive.IsConnected &&
-                !string.IsNullOrWhiteSpace(drive.Device) &&
-                string.Equals(x.Device, drive.Device, StringComparison.OrdinalIgnoreCase));
+            var disk = diagnostics.Data?.Disks?.FirstOrDefault(x => x.StorageUuids.Contains(drive.Uuid, StringComparer.OrdinalIgnoreCase));
 
             var usedPercent = drive.TotalBytes > 0 && drive.UsedBytes.HasValue
                 ? Math.Round((double)drive.UsedBytes.Value / drive.TotalBytes.Value * 100, 2)

@@ -4,16 +4,17 @@
 }
 
 .content {
-  flex: 1;
-  padding: 32px;
+    flex: 1;
+    min-width: 0;
+    padding: 32px;
 }
 
 @media (max-width: 800px) {
-  .app {
-    flex-direction: column;
-  }
+    .app {
+        flex-direction: column;
+    }
 
-  .content {
-    padding: 20px;
-  }
+    .content {
+        padding: 14px;
+    }
 }

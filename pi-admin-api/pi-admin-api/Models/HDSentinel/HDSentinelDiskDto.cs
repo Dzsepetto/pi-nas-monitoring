@@ -11,5 +11,6 @@
         public long SizeMb { get; set; }
         public string Interface { get; set; } = string.Empty;
         public bool IsHealthy => HealthPercent >= 90;
+        public List<string> StorageUuids { get; set; } = new();
     }
 }

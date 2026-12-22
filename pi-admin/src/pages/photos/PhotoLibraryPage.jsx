@@ -4,11 +4,45 @@ import { getPhotos, getPhotoFolderPosition } from '../../api/photoApi'
 import { createPortal } from 'react-dom'
 import { useOutletContext } from 'react-router-dom'
 import VirtualPhotoGrid from '../../components/photos/VirtualPhotoGrid'
-import usePhotoGridZoom from '../../hooks/usePhotoGridZoom'
+import usePhotoGridZoom, {MIN_COLUMNS, MAX_COLUMNS} from '../../hooks/usePhotoGridZoom'
 import PhotoViewer from '../../components/photos/PhotoViewer'
 import PhotoFolderView from '../../components/photos/PhotoFolderView'
 import './style/photoLibraryPage.css'
 const PAGE_SIZE = 100
+function formatFolderLabel(segments) {
+    if (segments.length === 0) {
+        return 'Library'
+    }
+
+    const [year, monthFolder, ...rest] = segments
+
+    if (
+        /^\d{4}$/.test(year) &&
+        /^\d{6}$/.test(monthFolder ?? '') &&
+        monthFolder.startsWith(year)
+    ) {
+        const month = Number(monthFolder.slice(4))
+
+        if (month >= 1 && month <= 12) {
+            const monthName = new Intl.DateTimeFormat('hu-HU', {
+                month: 'long'
+            }).format(new Date(Number(year), month - 1, 1))
+
+            const capitalizedMonth =
+                monthName.charAt(0).toUpperCase() +
+                monthName.slice(1)
+
+            const label = `${year}. ${capitalizedMonth}`
+
+            return rest.length > 0
+                ? `${label} / ${rest.join(' / ')}`
+                : label
+        }
+    }
+
+    return segments.join(' / ')
+}
+
 function PhotoLibraryPage() {
     const { headerActions, viewMode, setViewMode } = useOutletContext()
     const [folderPath, setFolderPath] = useState('')
@@ -302,7 +336,7 @@ function PhotoLibraryPage() {
             const segments = relativePath.split('/')
             segments.pop()
             const path = segments.join('/')
-            const label = segments.length > 0 ? segments.join(' / ') : 'Library'
+            const label = formatFolderLabel(segments)
             const lastGroup = groups.at(-1)
             if (lastGroup && lastGroup.path === path) {
                 lastGroup.photos.push(photo)
@@ -440,16 +474,21 @@ function PhotoLibraryPage() {
                     <div className="photo-zoom-controls">
                         <button
                             type="button"
-                            onClick={() => setColumns(previous => Math.min(8, previous + 1))}
-                            disabled={columns === 8}
+                            onClick={() => setColumns(previous =>
+                                Math.min(MAX_COLUMNS, previous + 1)
+                            )}
+                            disabled={columns >= MAX_COLUMNS}
                             aria-label="Zoom out"
                         >
                             <ZoomOut size={19} />
                         </button>
+
                         <button
                             type="button"
-                            onClick={() => setColumns(previous => Math.max(2, previous - 1))}
-                            disabled={columns === 2}
+                            onClick={() => setColumns(previous =>
+                                Math.max(MIN_COLUMNS, previous - 1)
+                            )}
+                            disabled={columns <= MIN_COLUMNS}
                             aria-label="Zoom in"
                         >
                             <ZoomIn size={19} />

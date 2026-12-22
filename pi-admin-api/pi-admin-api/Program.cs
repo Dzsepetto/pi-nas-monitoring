@@ -89,6 +89,7 @@ builder.Services.AddSingleton<IHDSentinelService, HDSentinelService>();
 builder.Services.AddSingleton<DiskDiagnosticsCache>();
 builder.Services.AddScoped<StorageDetailService>();
 builder.Services.AddSingleton<PhotoDatabase>();
+builder.Services.AddSingleton<StorageDatabase>();
 builder.Services.AddSingleton<IPhotoIndexService, PhotoIndexService>();
 builder.Services.AddSingleton<IPhotoThumbnailService, PhotoThumbnailService>();
 builder.Services.AddSingleton<IPhotoThumbnailGenerationService, PhotoThumbnailGenerationService>();
@@ -106,7 +107,6 @@ builder.Services.AddSingleton<IPhotoLibraryIdentityService, PhotoLibraryIdentity
 builder.Services.AddSingleton<IPhotoPreviewCacheService, PhotoPreviewCacheService>();
 builder.Services.AddSingleton<IPhotoCacheStorageGuard, PhotoCacheStorageGuard>();
 
-
 builder.Services
     .AddOptions<PhotoOptions>()
     .Bind(builder.Configuration.GetSection("Photos"))
@@ -123,6 +123,7 @@ builder.Services.AddSingleton<IPhotoService, PhotoService>();
 #region Repositories
 builder.Services.AddSingleton<IPhotoRepository, PhotoRepository>();
 builder.Services.AddSingleton<IPhotoPendingChangeRepository, PhotoPendingChangeRepository>();
+builder.Services.AddSingleton<IDiskDiagnosticsRepository, DiskDiagnosticsRepository>();
 #endregion
 
 //
@@ -146,36 +147,79 @@ builder.Services.AddCors(options =>
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
-app.Services.GetRequiredService<INasConfigService>();
+
+#region Photo subsystem initialization
+
 try
 {
-    var nasConfigService = app.Services.GetRequiredService<INasConfigService>();
-    var photoDatabase = app.Services.GetRequiredService<PhotoDatabase>();
+    var nasConfigService =
+        app.Services.GetRequiredService<INasConfigService>();
+
+    var photoDatabase =
+        app.Services.GetRequiredService<PhotoDatabase>();
 
     photoDatabase.Initialize();
 
-    app.Logger.LogInformation("Photo database initialized successfully.");
+    app.Logger.LogInformation(
+        "Photo database initialized successfully.");
 
     var photoConfig = nasConfigService.GetPhotoConfig();
 
     if (photoConfig.Enabled)
     {
-        var identityService = app.Services.GetRequiredService<IPhotoLibraryIdentityService>();
-        identityService.Validate(photoConfig.StorageUuid, photoConfig.RelativePath);
+        var identityService =
+            app.Services.GetRequiredService<IPhotoLibraryIdentityService>();
 
-        app.Logger.LogInformation("Photo library identity validated successfully.");
+        identityService.Validate(
+            photoConfig.StorageUuid,
+            photoConfig.RelativePath);
+
+        app.Logger.LogInformation(
+            "Photo library identity validated successfully.");
     }
 
-    var cacheStorageGuard = app.Services.GetRequiredService<IPhotoCacheStorageGuard>();
+    var cacheStorageGuard =
+        app.Services.GetRequiredService<IPhotoCacheStorageGuard>();
+
     cacheStorageGuard.ValidateStorage();
 
-    app.Logger.LogInformation("Photo cache storage validated successfully: {CacheRoot}", cacheStorageGuard.CacheRoot);
+    app.Logger.LogInformation(
+        "Photo cache storage validated successfully: {CacheRoot}",
+        cacheStorageGuard.CacheRoot);
 }
 catch (Exception ex)
 {
-    app.Logger.LogCritical(ex, "Failed to initialize photo subsystem.");
+    app.Logger.LogCritical(
+        ex,
+        "Failed to initialize photo subsystem.");
+
     throw;
 }
+
+#endregion
+
+#region Storage subsystem initialization
+
+try
+{
+    var storageDatabase =
+        app.Services.GetRequiredService<StorageDatabase>();
+
+    storageDatabase.Initialize();
+
+    app.Logger.LogInformation(
+        "Storage database initialized successfully.");
+
+    app.Services.GetRequiredService<DiskDiagnosticsCache>();
+}
+catch (Exception ex)
+{
+    app.Logger.LogCritical(ex, "Failed to initialize storage subsystem.");
+
+    throw;
+}
+
+#endregion
 
 app.UseSwagger();
 app.UseSwaggerUI();

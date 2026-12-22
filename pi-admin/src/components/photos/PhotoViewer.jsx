@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { X, ChevronLeft, ChevronRight, Download, ZoomIn, Info} from 'lucide-react'
 import { TransformWrapper, TransformComponent} from 'react-zoom-pan-pinch'
@@ -9,6 +9,74 @@ import useAuthenticatedImage from '../../hooks/useAuthenticatedImage'
 import './style/photoViewer.css'
 
 const FILMSTRIP_RADIUS = 10
+const SWIPE_DURATION = 300
+
+// Each mounted slide owns its preview URL. Its URL stays valid until unmount.
+function PhotoViewerSlide({
+    photo, active, incoming, outgoing, awaiting,
+    direction, isZoomed, transformRef, setIsZoomed, onReady
+}) {
+    const { imageUrl, error } = useAuthenticatedImage(photo.id, 'preview')
+    const [loadedUrl, setLoadedUrl] = useState(null)
+    const [brokenUrl, setBrokenUrl] = useState(null)
+
+    const failed = Boolean(error || (imageUrl && brokenUrl === imageUrl))
+    const ready = Boolean(imageUrl && loadedUrl === imageUrl) || failed
+
+    useEffect(() => {
+        if (awaiting && ready) onReady(photo.id)
+    }, [awaiting, ready, onReady, photo.id])
+
+    const className = [
+        'photo-viewer-slide',
+        active && 'is-current',
+        incoming && 'is-incoming',
+        outgoing && 'is-outgoing'
+    ].filter(Boolean).join(' ')
+
+    return (
+        <div
+            className={className}
+            aria-hidden={!active}
+            style={{
+                '--photo-slide-in': `${direction * 100}%`,
+                '--photo-slide-out': `${-direction * 100}%`,
+                '--photo-swipe-duration': `${SWIPE_DURATION}ms`
+            }}
+        >
+            <TransformWrapper
+                ref={active ? transformRef : undefined}
+                initialScale={1}
+                minScale={1}
+                maxScale={5}
+                centerOnInit
+                doubleClick={{ mode: 'toggle', step: 2 }}
+                panning={{ disabled: !active || !isZoomed }}
+                onTransformed={(_, state) => {
+                    if (active) setIsZoomed(state.scale > 1.01)
+                }}
+            >
+                <TransformComponent
+                    wrapperClass="photo-zoom-wrapper"
+                    contentClass="photo-zoom-content"
+                >
+                    {imageUrl && !failed ? (
+                        <img
+                            className="photo-viewer-image"
+                            src={imageUrl}
+                            alt={photo.fileName || 'Photo'}
+                            draggable={false}
+                            onLoad={() => setLoadedUrl(imageUrl)}
+                            onError={() => setBrokenUrl(imageUrl)}
+                        />
+                    ) : (
+                        <div>{failed ? 'Failed to load photo.' : 'Loading photo...'}</div>
+                    )}
+                </TransformComponent>
+            </TransformWrapper>
+        </div>
+    )
+}
 
 function FilmstripThumbnail({ photo, index, active, selectedThumbnail, onSelect }) {
     const { imageUrl } = useAuthenticatedImage(photo.id, 'thumbnail')
@@ -35,6 +103,8 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
   const [isZoomed, setIsZoomed] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState(null)
+  const [transition, setTransition] = useState(null)
+  const navigationLock = useRef(false)
 
 
   const touchStart = useRef(null)
@@ -46,17 +116,66 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
   const filmstripEnd = Math.min(photos.length, currentIndex + FILMSTRIP_RADIUS + 1)
   const filmstripPhotos = photos.slice(filmstripStart, filmstripEnd)
 
-  const { imageUrl, loading, error } = useAuthenticatedImage(photo?.id, 'preview')
+  // The current slide and its neighbours remain mounted for instant swipes.
+  // A non-adjacent filmstrip target is mounted on demand.
+  const slideIndices = [...new Set([
+    currentIndex - 1,
+    currentIndex,
+    currentIndex + 1,
+    transition?.targetIndex
+  ])].filter(index => Number.isInteger(index) && index >= 0 && index < photos.length)
+
+  const goToPhoto = useCallback((index) => {
+    if (
+      navigationLock.current ||
+      index === currentIndex ||
+      index < 0 ||
+      index >= photos.length ||
+      !photos[index]
+    ) return
+
+    navigationLock.current = true
+    touchStart.current = null
+    transformRef.current?.resetTransform(0)
+    setIsZoomed(false)
+
+    setTransition({
+      targetIndex: index,
+      targetId: photos[index].id,
+      direction: index > currentIndex ? 1 : -1,
+      phase: 'loading'
+    })
+  }, [currentIndex, photos])
 
   function previousPhoto() {
-    setCurrentIndex((current) => Math.max(0, current - 1))
+    goToPhoto(currentIndex - 1)
   }
 
   function nextPhoto() {
-    setCurrentIndex((current) =>
-      Math.min(photos.length - 1, current + 1)
-    )
+    goToPhoto(currentIndex + 1)
   }
+
+  const handleSlideReady = useCallback((id) => {
+    setTransition(previous =>
+      previous?.targetId === id && previous.phase === 'loading'
+        ? { ...previous, phase: 'animating' }
+        : previous
+    )
+  }, [])
+
+  useEffect(() => {
+    if (transition?.phase !== 'animating') return
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const timer = setTimeout(() => {
+      setCurrentIndex(transition.targetIndex)
+      setTransition(null)
+      navigationLock.current = false
+    }, reducedMotion ? 0 : SWIPE_DURATION + 40)
+
+    return () => clearTimeout(timer)
+  }, [transition])
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
@@ -76,15 +195,11 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
           break
 
         case 'ArrowLeft':
-          setCurrentIndex((current) =>
-            Math.max(0, current - 1)
-          )
+          goToPhoto(currentIndex - 1)
           break
 
         case 'ArrowRight':
-          setCurrentIndex((current) =>
-            Math.min(photos.length - 1, current + 1)
-          )
+          goToPhoto(currentIndex + 1)
           break
 
         default:
@@ -97,7 +212,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [onClose, photos.length])
+  }, [onClose, currentIndex, goToPhoto])
 
   useEffect(() => {
     setIsZoomed(false)
@@ -111,7 +226,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
   }, [currentIndex])
 
   function handleTouchStart(e) {
-    if (e.touches.length !== 1 || isZoomed) {
+    if (e.touches.length !== 1 || isZoomed || navigationLock.current) {
       touchStart.current = null
       return
     }
@@ -129,7 +244,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
   }
 
   function handleTouchEnd(e) {
-    if (!touchStart.current || isZoomed) {
+    if (!touchStart.current || isZoomed || navigationLock.current) {
       touchStart.current = null
       return
     }
@@ -155,6 +270,8 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
   }
 
   function handleZoom() {
+    if (navigationLock.current) return
+
     if (isZoomed) {
       transformRef.current?.resetTransform()
     } else {
@@ -254,37 +371,34 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
           touchStart.current = null
         }}
       >
-        <TransformWrapper
-          key={photo.id}
-          ref={transformRef}
-          initialScale={1}
-          minScale={1}
-          maxScale={5}
-          centerOnInit
-          doubleClick={{ mode: 'toggle', step: 2 }}
-          panning={{ disabled: !isZoomed }}
-          onTransformed={(_, state) => {
-            setIsZoomed(state.scale > 1.01)
-          }}
-        >
-          <TransformComponent
-            wrapperClass="photo-zoom-wrapper"
-            contentClass="photo-zoom-content"
-          >
-           {imageUrl ? (
-                <img
-                    className="photo-viewer-image"
-                    src={imageUrl}
-                    alt={photo.fileName || 'Photo'}
-                    draggable={false}
-                />
-            ) : (
-                <div>
-                    {error ? 'Failed to load photo.' : loading ? 'Loading photo...' : ''}
-                </div>
-            )}
-          </TransformComponent>
-        </TransformWrapper>
+        {slideIndices.map(index => {
+          const item = photos[index]
+          const active = index === currentIndex
+          const target = transition?.targetId === item.id
+          const animating = transition?.phase === 'animating'
+
+          return (
+            <PhotoViewerSlide
+              key={item.id}
+              photo={item}
+              active={active}
+              incoming={target && animating}
+              outgoing={active && animating}
+              awaiting={target && transition?.phase === 'loading'}
+              direction={transition?.direction ?? 1}
+              isZoomed={isZoomed}
+              transformRef={transformRef}
+              setIsZoomed={setIsZoomed}
+              onReady={handleSlideReady}
+            />
+          )
+        })}
+
+        {transition?.phase === 'loading' && (
+          <span className="photo-viewer-preparing" role="status">
+            Loading photo…
+          </span>
+        )}
 
         {!isZoomed && (
           <>
@@ -292,7 +406,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
               type="button"
               className="photo-viewer-arrow previous"
               onClick={previousPhoto}
-              disabled={currentIndex === 0}
+              disabled={currentIndex === 0 || Boolean(transition)}
               aria-label="Previous photo"
             >
               <ChevronLeft size={32} />
@@ -302,7 +416,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
               type="button"
               className="photo-viewer-arrow next"
               onClick={nextPhoto}
-              disabled={currentIndex === photos.length - 1}
+              disabled={currentIndex === photos.length - 1 || Boolean(transition)}
               aria-label="Next photo"
             >
               <ChevronRight size={32} />
@@ -333,7 +447,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
                     index={filmstripStart + index}
                     active={filmstripStart + index === currentIndex}
                     selectedThumbnail={selectedThumbnail}
-                    onSelect={setCurrentIndex}
+                    onSelect={goToPhoto}
                 />
             ))}
         </div>
@@ -347,7 +461,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
               type="button"
               className="photo-viewer-button"
               onClick={handleDownload}
-              disabled={isDownloading}
+              disabled={isDownloading || Boolean(transition)}
               aria-label={isDownloading ? 'Downloading photo' : 'Download photo'}
               aria-busy={isDownloading}
           >
@@ -358,7 +472,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
             type="button"
             className="photo-viewer-button"
             onClick={previousPhoto}
-            disabled={currentIndex === 0}
+            disabled={currentIndex === 0 || Boolean(transition)}
             aria-label="Previous photo"
           >
             <ChevronLeft size={26} />
@@ -368,6 +482,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
             type="button"
             className="photo-viewer-button"
             onClick={handleZoom}
+            disabled={Boolean(transition)}
             aria-label="Toggle zoom"
           >
             <ZoomIn size={24} />
@@ -377,7 +492,7 @@ function PhotoViewer({ photos, initialIndex, onClose }) {
             type="button"
             className="photo-viewer-button"
             onClick={nextPhoto}
-            disabled={currentIndex === photos.length - 1}
+            disabled={currentIndex === photos.length - 1 || Boolean(transition)}
             aria-label="Next photo"
           >
             <ChevronRight size={26} />

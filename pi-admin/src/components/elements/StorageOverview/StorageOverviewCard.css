@@ -127,6 +127,23 @@
   stroke: #2563eb;
   stroke-linecap: round;
 }
+.storage-overview-card,
+.storage-overview-header > div,
+.storage-overview-info > div > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+    .storage-overview-card {
+        padding: 16px;
+        gap: 14px;
+    }
+
+    .storage-overview-info > div {
+        gap: 8px;
+    }
+}
 
 @media (max-width: 600px) {
   .storage-overview-main {

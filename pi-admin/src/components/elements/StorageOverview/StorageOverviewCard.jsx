@@ -74,9 +74,9 @@ function StorageOverviewCard({ drive }) {
           <p>{drive.mountPoint || drive.device || t('storage.noDevice')}</p>
         </div>
 
-        <span className={`badge ${drive.isMounted ? 'active' : 'inactive'}`}>
-          {drive.isMounted ? t('storage.active') : getPowerState()}
-        </span>
+        <span className={`badge storage-power-state ${getPowerStateClass()}`}>
+          {getPowerState()}
+      </span>
       </div>
 
       <div className="storage-overview-main">

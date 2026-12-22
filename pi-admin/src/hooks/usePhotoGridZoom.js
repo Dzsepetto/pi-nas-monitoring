@@ -5,9 +5,10 @@ import {
     useRef,
     useCallback
 } from 'react'
+import { getPhotoGridGap } from '../utils/photoGridLayout'
 
-const MIN_COLUMNS = 2
-const MAX_COLUMNS = 8
+export const MIN_COLUMNS = 2
+export const MAX_COLUMNS = 20
 const STORAGE_KEY = 'pi-photos-grid-columns'
 
 const ANIMATION_DURATION = 260
@@ -323,7 +324,7 @@ export default function usePhotoGridZoom(enabled = true, virtualGridRef = null) 
         const currentColumns = columnsRef.current
         const gridWidth = container.querySelector('.virtual-photo-grid')
             ?.getBoundingClientRect().width
-        const gap = window.innerWidth <= 768 ? 2 : 3
+        const mobile = window.innerWidth <= 768
         const tileWidth = tiles[0]?.rect.width
 
         const getTargetScale = (targetColumns) => {
@@ -331,8 +332,11 @@ export default function usePhotoGridZoom(enabled = true, virtualGridRef = null) 
                 return currentColumns / Math.max(1, targetColumns)
             }
 
-            const targetWidth = (gridWidth - gap * (targetColumns - 1)) / targetColumns
+            const targetGap = getPhotoGridGap(targetColumns, mobile)
 
+            const targetWidth =
+                (gridWidth - targetGap * (targetColumns - 1)) / targetColumns
+                
             return Math.max(1, targetWidth) / tileWidth
         }
 

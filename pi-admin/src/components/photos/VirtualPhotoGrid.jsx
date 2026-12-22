@@ -9,6 +9,7 @@ import {
 } from 'react'
 
 import PhotoThumbnail from './PhotoThumbnail'
+import { getPhotoGridGap } from '../../utils/photoGridLayout'
 
 const OVERSCAN = 800
 
@@ -22,10 +23,10 @@ function getHeaderBottom() {
 
 function buildLayout(groups, width, columns, mobile) {
     const padding = mobile ? 0 : 24
-    const gap = mobile ? 2 : 3
+    const gap = getPhotoGridGap(columns, mobile)
 
     const headingHeight = mobile ? 40 : 48
-    const groupMargin = mobile ? 14 : 20
+    const groupMargin = mobile ? 4 : 8
 
     const gridWidth = Math.max(0, width - padding * 2)
 

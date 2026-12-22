@@ -1,5 +1,14 @@
 .storage-overview-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-  gap: 20px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 20px;
+    width: 100%;
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    .storage-overview-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
 }

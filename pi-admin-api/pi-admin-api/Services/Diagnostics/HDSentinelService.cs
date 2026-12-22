@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using pi_admin_api.Models.HDSentinel;
 using pi_admin_api.Services.Interfaces;
-using pi_admin_api.Services;
 
 namespace pi_admin_api.Services;
 
@@ -56,7 +55,23 @@ public sealed class HDSentinelService : IHDSentinelService
             }
 
             if (devices.Contains(disk.Device, StringComparer.OrdinalIgnoreCase))
+            {
+                disk.StorageUuids = summaries
+                    .Where(x =>
+                        x.IsConnected &&
+                        x.IsMounted &&
+                        string.Equals(
+                            x.Device,
+                            disk.Device,
+                            StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(x.Uuid) &&
+                        !x.Uuid.StartsWith("device-", StringComparison.OrdinalIgnoreCase))
+                    .Select(x => x.Uuid)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
                 response.Disks.Add(disk);
+            }
         }
 
         if (response.Disks.Count != devices.Length)
