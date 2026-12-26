@@ -66,17 +66,62 @@
   color: var(--text-color);
 }
 
-@media (max-width: 700px) {
-  .settings-page {
-    padding: 20px;
-  }
+@media (max-width: 800px) {
+    .settings-page {
+        padding: 0;
+    }
 
-  .settings-row {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+    .settings-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding-bottom: 12px;
+    }
 
-  .settings-row select {
-    width: 100%;
-  }
+    .settings-row select {
+        width: 100%;
+    }
+
+    .settings-header {
+        margin: 0 0 10px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        gap: 6px;
+        overflow-wrap: anywhere;
+    }
+
+    .settings-header h1 {
+        font-size: 22px;
+        line-height: 1.2;
+    }
+
+    .settings-header p {
+        margin: 3px 0 0;
+        font-size: 13px;
+    }
+
+    .settings-card {
+        padding: 12px;
+        gap: 12px;
+        border-radius: 12px;
+    }
+
+    .settings-row:last-child {
+        padding-bottom: 0;
+    }
+
+    .settings-row h2 {
+        font-size: 16px;
+    }
+
+    .settings-row p {
+        font-size: 13px;
+        margin-top: 3px;
+    }
+
+    .settings-select {
+        min-width: 0;
+        min-height: 44px;
+        font-size: 16px;
+    }
 }

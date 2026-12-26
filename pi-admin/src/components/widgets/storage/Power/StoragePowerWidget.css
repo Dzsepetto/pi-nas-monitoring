@@ -1,0 +1,207 @@
+.storage-power-widget {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+    color: var(--text-color);
+}
+
+.storage-power-header,
+.storage-power-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+}
+
+.storage-power-header h3 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.storage-power-row > span,
+.storage-power-row > label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.storage-power-widget .storage-power-refresh {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+
+.storage-power-badge {
+    font-size: 13px;
+    font-weight: 600;
+    text-align: right;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.storage-power-badge.active {
+    color: #22c55e;
+}
+
+.storage-power-badge.standby {
+    color: #f59e0b;
+}
+
+.storage-power-badge.unknown {
+    color: var(--text-secondary);
+}
+
+.storage-power-badge.failed {
+    color: #f87171;
+}
+
+.storage-power-checked,
+.storage-power-muted {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.storage-power-checked {
+    margin-top: -6px;
+}
+
+.storage-power-widget .storage-power-switch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    background: transparent;
+    color: var(--text-color);
+    min-height: 44px;
+    padding: 4px 0 4px 8px;
+    flex-shrink: 0;
+    font-size: 13px;
+}
+
+.storage-power-widget .storage-power-switch:hover:not(:disabled) {
+    background: transparent;
+}
+
+.storage-power-switch-track {
+    display: block;
+    position: relative;
+    width: 44px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--surface-hover);
+    border: 1px solid var(--border-color);
+    transition: background 160ms ease;
+}
+
+.storage-power-switch-track::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 160ms ease;
+}
+
+.storage-power-switch.enabled .storage-power-switch-track {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+}
+
+.storage-power-switch.enabled .storage-power-switch-track::after {
+    transform: translateX(20px);
+}
+
+.storage-power-widget select {
+    min-width: 0;
+    max-width: 55%;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--surface-hover);
+    color: var(--text-color);
+    font-size: 16px;
+}
+
+.storage-power-widget button:disabled,
+.storage-power-widget select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.storage-power-widget button:focus-visible,
+.storage-power-widget select:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 3px;
+}
+
+.storage-power-error {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.1);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.storage-power-spinner {
+    animation: storage-power-spin 0.85s linear infinite;
+}
+
+@keyframes storage-power-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 800px) {
+    .storage-power-widget {
+        gap: 6px;
+        padding-top: 10px;
+    }
+
+    .storage-power-header,
+    .storage-power-row {
+        gap: 8px;
+    }
+
+    .storage-power-header h3 {
+        font-size: 16px;
+    }
+
+    .storage-power-row {
+        font-size: 14px;
+    }
+
+    .storage-power-checked,
+    .storage-power-muted {
+        font-size: 12px;
+    }
+
+    .storage-power-checked {
+        margin-top: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .storage-power-spinner {
+        animation: none;
+    }
+
+    .storage-power-switch-track,
+    .storage-power-switch-track::after {
+        transition: none;
+    }
+}

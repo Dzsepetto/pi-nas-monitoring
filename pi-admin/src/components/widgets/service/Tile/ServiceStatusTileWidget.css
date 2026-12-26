@@ -40,17 +40,26 @@
   width: 100%;
 }
 
-@media (max-width: 600px) {
-  .service-status-tile-widget .widget-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
+@media (max-width: 800px) {
+    .service-status-tile-widget .widget-header {
+        align-items: center;
+        flex-direction: row;
+        margin: 0 0 10px;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
 
-  .service-status-tile-widget .widget-header button {
-    width: 100%;
-  }
+    .service-status-tile-widget .widget-header button {
+        width: auto;
+        flex-shrink: 0;
+        min-height: 44px;
+        padding: 7px 12px;
+        font-size: 13px;
+    }
 
-  .service-tile-grid {
-    grid-template-columns: 1fr;
-  }
+    .service-tile-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+        min-width: 0;
+    }
 }

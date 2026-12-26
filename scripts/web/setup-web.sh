@@ -24,6 +24,10 @@ sudo rm -rf "$TARGET_DIR"/*
 echo "Copying new frontend files..."
 sudo cp -r "$SOURCE_DIR"/* "$TARGET_DIR"/
 
+echo "Setting frontend permissions..."
+sudo find "$TARGET_DIR" -type d -exec chmod 755 {} +
+sudo find "$TARGET_DIR" -type f -exec chmod 644 {} +
+
 echo "Creating Nginx configuration..."
 sudo tee "$NGINX_CONFIG" > /dev/null <<EOF
 server {

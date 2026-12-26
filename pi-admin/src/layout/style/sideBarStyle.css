@@ -78,39 +78,58 @@
 }
 
 @media (max-width: 800px) {
-  .sidebar {
-    width: 100%;
-    min-height: auto;
-    padding: 16px 20px;
-  }
+    .sidebar {
+        width: 100%;
+        min-height: auto;
+        padding: 6px 12px;
+    }
 
-  .sidebar h2 {
-    margin: 0;
-  }
+    .sidebar h2 {
+        margin: 0;
+        font-size: 20px;
+    }
 
-  .hamburger-button {
-    display: block;
-    background: transparent;
-    color: white;
-    font-size: 26px;
-    padding: 6px 10px;
-  }
+    .hamburger-button {
+        display: block;
+        background: transparent;
+        color: white;
+        font-size: 24px;
+        padding: 4px 8px;
+        min-width: 44px;
+        min-height: 44px;
+    }
 
-  .sidebar-menu {
-    display: none;
-    margin-top: 16px;
-  }
+    .sidebar-menu {
+        display: none;
+        margin-top: 6px;
+    }
 
-  .sidebar-menu.open {
-    display: flex;
-  }
+    .sidebar-menu.open {
+        display: flex;
+    }
 
-  .sidebar nav {
-    flex-direction: column;
-  }
+    .sidebar nav {
+        flex-direction: column;
+        gap: 4px;
+    }
 
-  .logout-button {
-    margin-top: 16px;
-    width: 100%;
-  }
+    .logout-button {
+        margin-top: 6px;
+        width: 100%;
+        min-height: 44px;
+        padding: 7px 12px;
+        font-size: 13px;
+    }
+
+    .sidebar-footer {
+        gap: 4px;
+    }
+
+    .sidebar a {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 8px 10px;
+        font-size: 15px;
+    }
 }

@@ -86,7 +86,7 @@ function StorageOverviewCard({ drive }) {
 
             {usedPercent !== null && (
               <circle
-                className="chart-progress"
+                className={`chart-progress ${usedPercent < 50 ? 'low' : usedPercent < 75 ? 'medium' : 'high'}`}
                 cx="60"
                 cy="60"
                 r="52"

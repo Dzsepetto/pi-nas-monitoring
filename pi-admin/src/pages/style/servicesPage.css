@@ -1,0 +1,11 @@
+.services-widgets {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+
+@media (max-width: 800px) {
+    .services-widgets {
+        gap: 12px;
+    }
+}

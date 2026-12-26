@@ -67,3 +67,43 @@
 .power-state.unknown {
   color: #94a3b8;
 }
+
+@media (max-width: 800px) {
+    .dashboard-storage-card {
+        gap: 8px;
+    }
+
+    .dashboard-storage-header {
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .dashboard-storage-header h3 {
+        font-size: 16px;
+    }
+
+    .dashboard-storage-info {
+        gap: 5px;
+    }
+
+    .dashboard-storage-info div {
+        gap: 8px;
+    }
+
+    .dashboard-storage-info span {
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+
+    .dashboard-storage-info strong {
+        font-size: 13px;
+        overflow-wrap: anywhere;
+        text-align: right;
+        min-width: 0;
+    }
+
+    .dashboard-storage-footer {
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+}

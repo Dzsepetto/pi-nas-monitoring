@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import Topbar from '../components/elements/TopBar/Topbar'
 import ServiceStatusListWidget from '../components/widgets/service/Status/ServiceStatusListWidget'
 import ServiceStatusTileWidget from '../components/widgets/service/Tile/ServiceStatusTileWidget'
+import './style/servicesPage.css'
 
 function ServicesPage() {
   const {t} = useTranslation()
@@ -12,8 +13,10 @@ function ServicesPage() {
         subtitle={t('service.sub-title')}
       />
 
-      <ServiceStatusListWidget />
-      <ServiceStatusTileWidget />
+      <section className="services-widgets">
+        <ServiceStatusListWidget />
+        <ServiceStatusTileWidget />
+      </section>
     </>
   )
 }

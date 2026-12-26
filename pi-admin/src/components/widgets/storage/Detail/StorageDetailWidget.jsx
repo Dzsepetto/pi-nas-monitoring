@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { getStorageByUuid, refreshStorageDiagnostics } from '../../../../api/storageApi'
+import StoragePowerWidget from '../Power/StoragePowerWidget'
 import './StorageDetailWidget.css'
 
 function StorageDetailWidget() {
@@ -128,6 +129,12 @@ function StorageDetailWidget() {
     return <section className="panel">{t('storage.noData')}</section>
   }
 
+  // Only /dev/sd* candidates have power-management support in this NAS setup.
+  // The actual authorization and physical disk checks are performed by the API/helper.
+  const powerCandidate = drive.isConnected &&
+    /^\/dev\/sd[a-z]+$/.test(drive.device ?? '') &&
+    drive.uuid?.toLowerCase() === uuid.toLowerCase()
+
   const hasDiagnostics = Boolean(drive.diagnosticsLastUpdated)
   const diagnosticsFresh = hasDiagnostics && drive.diagnosticsIsFresh
 
@@ -159,10 +166,12 @@ function StorageDetailWidget() {
           </strong>
         </div>
 
-        <div>
-          <span>{t('storage.powerState')}</span>
-          <strong>{getPowerState()}</strong>
-        </div>
+        {!powerCandidate && (
+          <div>
+            <span>{t('storage.powerState')}</span>
+            <strong>{getPowerState()}</strong>
+          </div>
+        )}
 
         <div>
           <span>{t('storage.device')}</span>
@@ -194,6 +203,14 @@ function StorageDetailWidget() {
           <strong>{formatPercent(drive.usedPercent)}</strong>
         </div>
       </div>
+
+      {powerCandidate && (
+        <StoragePowerWidget
+          key={uuid}
+          uuid={uuid}
+          diagnosticsBusy={refreshing}
+        />
+      )}
 
       <div className="storage-diagnostics-header">
         <div>

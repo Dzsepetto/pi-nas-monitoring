@@ -5,7 +5,7 @@ function ServiceStatusList({ services }) {
   const { t } = useTranslation()
 
   return (
-    <section className="panel">
+    <section className="panel service-status-list">
       {services.map((service) => (
         <div className="service" key={service.name}>
           <span>{service.displayName}</span>

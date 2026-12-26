@@ -1,4 +1,3 @@
-
 .storage-detail-widget {
   display: flex;
   flex-direction: column;
@@ -154,35 +153,106 @@ grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
     gap: 12px;
 }
 
-@media (max-width: 600px) {
-    .storage-detail-widget {
-        padding: 16px;
+@media (max-width: 800px) {
+    .panel.storage-detail-widget {
+        padding: 10px 12px;
+        gap: 10px;
     }
 
     .storage-detail-grid {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+    }
+
+    .storage-diagnostics-header {
+        align-items: center;
+        flex-direction: row;
+        gap: 6px;
+        padding-top: 10px;
+    }
+
+    .storage-confirm-dialog {
+        padding: 16px;
+    }
+
+    .storage-confirm-actions {
+        flex-direction: column-reverse;
+        gap: 8px;
+        margin-top: 12px;
+    }
+
+    .storage-confirm-actions button {
+        width: 100%;
+        min-height: 44px;
+    }
+
+    .storage-detail-widget .widget-header {
+        margin: 0;
+    }
+
+    .storage-detail-grid > div {
+        min-width: 0;
+        padding: 8px;
+        gap: 3px;
+        border-radius: 8px;
+        background: var(--surface-secondary, var(--surface-hover));
+    }
+
+    .storage-detail-grid span {
+        font-size: 12px;
+        overflow-wrap: anywhere;
+    }
+
+    .storage-detail-grid strong {
+        font-size: 14px;
+        overflow-wrap: anywhere;
+    }
+
+    .storage-diagnostics-header h3 {
+        font-size: 16px;
+        margin: 0 0 3px;
+    }
+
+    .storage-diagnostics-header p {
+        font-size: 12px;
+    }
+
+    .storage-diagnostics-status {
+        font-size: 12px;
+        padding: 4px 8px;
+    }
+
+    .storage-diagnostics-notice {
+        font-size: 13px;
+        line-height: 1.4;
+    }
+
+    .storage-detail-error {
+        padding: 8px 10px;
+        font-size: 13px;
+    }
+
+    .storage-diagnostics-actions {
+        padding-top: 8px;
+        gap: 6px;
+    }
+
+    .storage-confirm-overlay {
+        padding: 12px;
+    }
+
+    .storage-confirm-dialog h3,
+    .storage-confirm-dialog p {
+        margin-bottom: 8px;
+    }
+
+    .storage-diagnostics-actions button {
+        min-height: 44px;
     }
 }
 
-@media (max-width: 600px) {
-  .storage-detail-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .storage-diagnostics-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .storage-confirm-dialog {
-    padding: 20px;
-  }
-
-  .storage-confirm-actions {
-    flex-direction: column-reverse;
-  }
-
-  .storage-confirm-actions button {
-    width: 100%;
-  }
+@media (min-width: 600px) and (max-width: 800px) {
+    .storage-detail-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }

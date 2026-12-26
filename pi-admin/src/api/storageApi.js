@@ -24,3 +24,17 @@ export function refreshStorageDiagnostics(force = false) {
     method: 'POST'
   })
 }
+
+export function getStoragePower(uuid, signal) {
+  return apiRequest(`/api/storage/${encodeURIComponent(uuid)}/power`, {
+    signal,
+    cache: 'no-store'
+  })
+}
+
+export function updateStoragePower(uuid, idleTimeoutSeconds) {
+  return apiRequest(`/api/storage/${encodeURIComponent(uuid)}/power`, {
+    method: 'PUT',
+    body: JSON.stringify({ idleTimeoutSeconds })
+  })
+}

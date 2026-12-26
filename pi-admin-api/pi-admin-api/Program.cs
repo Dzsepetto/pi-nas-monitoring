@@ -106,6 +106,7 @@ builder.Services.AddSingleton<IPhotoSyncService, PhotoSyncService>();
 builder.Services.AddSingleton<IPhotoLibraryIdentityService, PhotoLibraryIdentityService>();
 builder.Services.AddSingleton<IPhotoPreviewCacheService, PhotoPreviewCacheService>();
 builder.Services.AddSingleton<IPhotoCacheStorageGuard, PhotoCacheStorageGuard>();
+builder.Services.AddSingleton<IStoragePowerService, StoragePowerService>();
 
 builder.Services
     .AddOptions<PhotoOptions>()

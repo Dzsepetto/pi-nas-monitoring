@@ -168,21 +168,40 @@ public sealed class StorageSummaryService
             }
 
             var mounted = !string.IsNullOrWhiteSpace(device.MountPoint) &&
-                Path.IsPathFullyQualified(device.MountPoint);
+                        Path.IsPathFullyQualified(device.MountPoint);
+
+            var isPowerManagedDisk = device.DiskPath is not null &&
+                Regex.IsMatch(device.DiskPath, @"^/dev/sd[a-z]+$");
+
             long? usedBytes = null;
+
             if (mounted)
             {
                 var cacheKey = id + "|" + device.MountPoint;
-                var hasCachedSpace = _spaceCache.TryGetValue(cacheKey, out var cachedSpace);
-                // Do not intentionally query a disk known to be in standby.
-                if (powerState != "standby" && (!hasCachedSpace || now - cachedSpace.updatedAt >= SpaceCacheDuration))
+
+                var hasCachedSpace = _spaceCache.TryGetValue(
+                    cacheKey,
+                    out var cachedSpace);
+
+                if ((!isPowerManagedDisk || powerState == "active") &&
+                    (!hasCachedSpace ||
+                    now - cachedSpace.updatedAt >= SpaceCacheDuration))
                 {
-                    var fresh = await GetUsedBytesAsync(device.MountPoint!, ct);
+                    var fresh = await GetUsedBytesAsync(
+                        device.MountPoint!, ct);
+
                     if (fresh.HasValue)
-                        _spaceCache[cacheKey] = (fresh.Value, DateTimeOffset.UtcNow);
+                    {
+                        _spaceCache[cacheKey] =
+                            (fresh.Value, DateTimeOffset.UtcNow);
+                    }
                 }
-                if (_spaceCache.TryGetValue(cacheKey, out var lastKnownSpace))
+
+                if (_spaceCache.TryGetValue(
+                    cacheKey, out var lastKnownSpace))
+                {
                     usedBytes = lastKnownSpace.usedBytes;
+                }
             }
 
             result.Add(new StorageSummaryDto
@@ -198,9 +217,10 @@ public sealed class StorageSummaryService
                 UsedBytes = usedBytes,
                 LastUpdated = now
             });
-        }
-        return result;
-    }
+            }
+
+            return result;
+            }
 
     private static void CollectDevices(JsonElement element,
         Dictionary<string, BlockDevice> result, string? parentDiskPath = null)

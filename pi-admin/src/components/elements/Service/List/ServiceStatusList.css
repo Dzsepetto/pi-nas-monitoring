@@ -1,0 +1,33 @@
+.panel.service-status-list {
+    margin-bottom: 0;
+}
+
+.service {
+  display: flex;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.service:last-child {
+  border-bottom: 0;
+}
+
+.service strong {
+  color: #16a34a;
+}
+
+.service .warning {
+  color: #f97316;
+}
+
+@media (max-width: 800px) {
+    .service {
+        padding: 7px 0;
+        gap: 8px;
+    }
+
+    .service strong {
+        text-align: right;
+    }
+}

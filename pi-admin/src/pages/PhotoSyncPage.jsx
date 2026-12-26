@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RefreshCw, Database, LoaderCircle } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import Topbar from '../components/elements/TopBar/Topbar'
 import {
     getPhotoSyncStatus,
     startQuickSync,
@@ -8,11 +10,84 @@ import {
 } from '../api/photoSyncApi'
 import './style/photoSyncPage.css'
 
-const formatDate = value => value
-    ? new Date(value).toLocaleString()
-    : 'Never'
+const messageKeys = {
+    "Initial synchronization": "initialSync",
+    "API restarted": "apiRestarted",
+    "Photo library configuration changed": "configChanged",
+    "Photo watcher disabled": "watcherDisabled",
+    "Photo storage mount changed or became unavailable": "mountChanged",
+    "Photo storage unavailable": "storageUnavailableWatcher",
+    "Photo watcher started or restarted": "watcherRestarted",
+    "Failed to start photo watcher": "watcherStartFailed",
+    "Watcher error or directory structure changed": "watcherError",
+    "Full synchronization in progress.": "fullInProgress",
+    "Mass deletion detected during quick synchronization.": "massDeletionQuick",
+    "Photo library appears to be empty.": "emptyLibrary",
+    "Automatic deletion limit reached during quick synchronization.": "deletionLimitQuick",
+    "Photo storage changed during synchronization.": "storageChanged",
+    "Automatic deletion limit exceeded.": "deletionLimit",
+    "Deletion blocked because the photo library appears to be empty.": "emptyLibraryBlocked",
+    "Some photos could not be processed.": "someFailed",
+    "Photo library is disabled.": "libraryDisabled",
+    "Photo storage is unavailable.": "storageUnavailable",
+    "Configured directory does not exist.": "directoryMissing",
+    "Storage is not mounted.": "storageNotMounted",
+    "Unable to validate storage.": "storageValidationFailed",
+    "Photo storage path does not match the configured photo services.": "storagePathMismatch",
+    "Photo synchronization is not running.": "notRunning",
+    "Photo synchronization cannot be started.": "cannotStart",
+    "Authentication required.": "authRequired",
+    "Session expired. Please log in again.": "sessionExpired",
+    "API error.": "apiError",
+    "Failed to fetch": "networkError",
+    "Load failed": "networkErrorSafari",
+    "A new full scan was requested during synchronization.": "newScanRequested",
+    "Thumbnail generation failed.": "thumbnailFailed",
+    "Preview generation failed.": "previewFailed",
+    "API hiba történt.": "apiError"
+}
+
 
 function PhotoSyncPage() {
+    const { t, i18n } = useTranslation()
+    const locale = i18n.resolvedLanguage?.startsWith('hu') ? 'hu-HU' : 'en-US'
+    const formatNumber = value => value == null ? '—' : value.toLocaleString(locale)
+    const formatDate = value => value
+        ? new Date(value).toLocaleString(locale)
+        : t('photoSync.never')
+
+    function translateMessage(message) {
+        if (!message) return ''
+
+        if (Object.hasOwn(messageKeys, message)) {
+            return t(`photoSync.messages.${messageKeys[message]}`)
+        }
+
+        const massDeletion = message.match(/^Mass deletion detected: (\d+) photos\.$/)
+        if (massDeletion) {
+            return t('photoSync.messages.massDeletion', { countFormatted: formatNumber(Number(massDeletion[1])) })
+        }
+
+        const blockedDeletion = message.match(/^Automatic deletion blocked for (\d+) photos\.$/)
+        if (blockedDeletion) {
+            return t('photoSync.messages.deletionBlocked', { countFormatted: formatNumber(Number(blockedDeletion[1])) })
+        }
+
+        const operation = message.match(/^Another photo operation is already running: (.+)\.$/)
+        if (operation) {
+            return t('photoSync.messages.otherOperation', { operation: operation[1] })
+        }
+
+        // Preserve unexpected backend diagnostics instead of hiding them.
+        return message
+    }
+
+    const translateStatus = value => value
+        ? t(`photoSync.status.${value}`, { defaultValue: value })
+        : '—'
+
+    const translateMode = value => t(`photoSync.mode.${value}`, { defaultValue: value })
+
     const [status, setStatus] = useState(null)
     const [busy, setBusy] = useState(false)
     const [statusError, setStatusError] = useState(null)
@@ -78,21 +153,24 @@ function PhotoSyncPage() {
         : status?.status === 'Completed' ? 100 : 0
 
     const stats = [
-        ['Pending changes', status?.pendingChanges],
-        ['Added photos', status?.addedPhotos],
-        ['Updated photos', status?.updatedPhotos],
-        ['Deleted photos', status?.deletedPhotos],
-        ['Skipped photos', status?.skippedPhotos],
-        ['Failed photos', status?.failedPhotos],
-        ['Generated thumbnails', status?.generatedThumbnails],
-        ['Generated previews', status?.generatedPreviews],
-        ['Failed thumbnails', status?.failedThumbnails],
-        ['Failed previews', status?.failedPreviews]
+        ['pendingChanges', status?.pendingChanges],
+        ['addedPhotos', status?.addedPhotos],
+        ['updatedPhotos', status?.updatedPhotos],
+        ['deletedPhotos', status?.deletedPhotos],
+        ['skippedPhotos', status?.skippedPhotos],
+        ['failedPhotos', status?.failedPhotos],
+        ['generatedThumbnails', status?.generatedThumbnails],
+        ['generatedPreviews', status?.generatedPreviews],
+        ['failedThumbnails', status?.failedThumbnails],
+        ['failedPreviews', status?.failedPreviews]
     ]
 
     return (
         <div className="photo-sync-page">
-            <h1>Photo Sync</h1>
+            <Topbar
+                title={t('photoSync.title')}
+                subtitle={t('photoSync.sub-title')}
+            />
 
             <section className="sync-card">
                 <div className="sync-actions">
@@ -101,14 +179,14 @@ function PhotoSyncPage() {
                         disabled={disabled || status?.requiresFullScan}
                         onClick={() => runAction(startQuickSync)}
                     >
-                        <RefreshCw size={18} /> Quick Sync
+                        <RefreshCw size={18} /> {t('photoSync.quickSync')}
                     </button>
                     <button
                         type="button"
                         disabled={disabled}
                         onClick={() => runAction(startFullSync)}
                     >
-                        <Database size={18} /> Full Sync
+                        <Database size={18} /> {t('photoSync.fullSync')}
                     </button>
                     {running && (
                         <button
@@ -117,55 +195,55 @@ function PhotoSyncPage() {
                             disabled={busy || !!statusError}
                             onClick={() => runAction(cancelPhotoSync)}
                         >
-                            Cancel
+                            {t('photoSync.cancel')}
                         </button>
                     )}
                 </div>
 
                 {status?.requiresFullScan && (
                     <p className="sync-warning">
-                        Full Sync required: {status.fullScanReason || 'Library reconciliation needed.'}
+                        {t('photoSync.fullScanRequired', { reason: status.fullScanReason ? translateMessage(status.fullScanReason) : t('photoSync.libraryReconciliation') })}
                     </p>
                 )}
 
-                {actionError && <p role="alert" className="sync-error">{actionError}</p>}
-                {statusError && <p role="alert" className="sync-error">{statusError}</p>}
+                {actionError && <p role="alert" className="sync-error">{translateMessage(actionError)}</p>}
+                {statusError && <p role="alert" className="sync-error">{translateMessage(statusError)}</p>}
 
                 <div className="sync-status" role="status">
                     {(running || busy) && <LoaderCircle className="sync-spinner" size={20} />}
-                    <strong>{busy ? 'Please wait...' : status?.status ?? 'Loading status...'}</strong>
-                    {status?.mode && <span>· {status.mode}</span>}
+                    <strong>{busy ? t('photoSync.pleaseWait') : status?.status ? translateStatus(status.status) : t('photoSync.loadingStatus')}</strong>
+                    {status?.mode && <span>· {translateMode(status.mode)}</span>}
                 </div>
 
-                <progress max={100} value={running && total === 0 ? undefined : progress} />
+                <progress aria-label={t('photoSync.title')} max={100} value={running && total === 0 ? undefined : progress} />
                 <p className="sync-muted">
-                    {processed.toLocaleString()} / {total.toLocaleString()} changes processed
-                    {total > 0 && ` · ${progress}%`}
+                    {t('photoSync.progress', { processed: formatNumber(processed), total: formatNumber(total) })}
+                    {total > 0 && ` · ${(progress / 100).toLocaleString(locale, { style: 'percent' })}`}
                 </p>
                 {running && status?.currentFile && (
                     <p className="sync-current-file">{status.currentFile}</p>
                 )}
-                {status?.error && <p className="sync-error">{status.error}</p>}
+                {status?.error && <p className="sync-error">{translateMessage(status.error)}</p>}
             </section>
 
             <section className="sync-stats">
                 {stats.map(([label, value]) => (
                     <div className="sync-card sync-stat" key={label}>
-                        <span>{label}</span>
-                        <strong>{value == null ? '—' : value.toLocaleString()}</strong>
+                        <span>{t(`photoSync.stats.${label}`)}</span>
+                        <strong>{formatNumber(value)}</strong>
                     </div>
                 ))}
             </section>
 
             <section className="sync-card sync-history">
-                <h2>Synchronization information</h2>
-                <p>Last Sync: {status ? formatDate(status.lastSyncAt) : '—'}</p>
-                <p>Last Full Sync: {status ? formatDate(status.lastFullScanAt) : '—'}</p>
-                <p>Started: {status?.startedAt ? formatDate(status.startedAt) : '—'}</p>
-                <p>Finished: {status?.finishedAt ? formatDate(status.finishedAt) : '—'}</p>
-                <p>Cache scan: {status?.cacheScanStatus ?? '—'}</p>
-                <p>Orphaned cache files: {status?.orphanedCacheFiles?.toLocaleString() ?? '—'}</p>
-                {status?.cacheScanError && <p className="sync-error">{status.cacheScanError}</p>}
+                <h2>{t('photoSync.history')}</h2>
+                <p>{t('photoSync.lastSync')}: {status ? formatDate(status.lastSyncAt) : '—'}</p>
+                <p>{t('photoSync.lastFullSync')}: {status ? formatDate(status.lastFullScanAt) : '—'}</p>
+                <p>{t('photoSync.started')}: {status?.startedAt ? formatDate(status.startedAt) : '—'}</p>
+                <p>{t('photoSync.finished')}: {status?.finishedAt ? formatDate(status.finishedAt) : '—'}</p>
+                <p>{t('photoSync.cacheScan')}: {translateStatus(status?.cacheScanStatus)}</p>
+                <p>{t('photoSync.orphanedCacheFiles')}: {formatNumber(status?.orphanedCacheFiles)}</p>
+                {status?.cacheScanError && <p className="sync-error">{translateMessage(status.cacheScanError)}</p>}
             </section>
         </div>
     )
